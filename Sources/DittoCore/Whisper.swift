@@ -102,19 +102,19 @@ public final class Whisper: @unchecked Sendable {
         defer { late.cancel() }
         return await withTaskCancellationHandler {
             await withCheckedContinuation { c in
-                let input = lock.withLock { () -> FileHandle? in
+                let pipe = lock.withLock { () -> FileHandle? in
                     guard process?.isRunning == true, !Task.isCancelled else { return nil }
                     waiting[id] = c
-                    return input
+                    return self.input
                 }
-                guard let input else { c.resume(returning: nil); return }
+                guard let pipe else { c.resume(returning: nil); return }
                 let data = sound.withUnsafeBytes { Data($0) }
                 var about: [String: Any] = ["id": id, "bytes": data.count]
                 about["language"] = language
                 about["prompt"] = Names.hint(names)
                 // It only reads once it has loaded, so this may take a moment.
                 writing.async { [weak self] in
-                    do { try input.write(contentsOf: JSONSerialization.data(withJSONObject: about) + Data("\n".utf8) + data) } catch { self?.answer(id, nil) }
+                    do { try pipe.write(contentsOf: JSONSerialization.data(withJSONObject: about) + Data("\n".utf8) + data) } catch { self?.answer(id, nil) }
                 }
             }
         } onCancel: { answer(id, nil) }
