@@ -13,7 +13,7 @@ These count, among others:
 - a trusted tool with an option that runs other programs, and isn't refused
 - an update that Ditto accepts without the release key
 
-These are known limits, described in the [README](README.md#privacy-and-safety):
+These are known limits, described [here](docs/details.md#privacy-and-safety):
 
 - Commands run as you, and can read files that aren't private in the sense above. What they print goes to the model you chose.
 - After you say yes, the command runs as it's written.

@@ -158,7 +158,7 @@ enum Demo {
     static func film(to folder: URL) async {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let jobs = Jobs()
-        let view = NSHostingView(rootView: Overlay(jobs: jobs).background(Color(white: 0.55)))
+        let view = NSHostingView(rootView: Overlay(jobs: jobs).background(Color(.sRGB, red: 0x63 / 255, green: 0x42 / 255, blue: 0xEF / 255)))
         let window = NSWindow(contentRect: NSRect(x: -9000, y: -9000, width: 480, height: 200), styleMask: .borderless, backing: .buffered, defer: false)
         window.contentView = view
         window.orderFrontRegardless()
