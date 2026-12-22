@@ -1,0 +1,5 @@
+- Always pass `-n` (never write over a file) and `-hide_banner -loglevel error`.
+- GIF: `ffmpeg -n -hide_banner -loglevel error -i in.mp4 -vf "fps=12,scale=640:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse" out.gif`
+- Smaller video: `-c:v hevc_videotoolbox -q:v 50 -tag:v hvc1 -c:a aac`. It uses the Mac's video chip, so it's quick.
+- Cut without re-encoding: `-ss 00:00:10 -to 00:00:20 -i in.mp4 -c copy out.mp4`
+- Length and size: `ffprobe -v error -show_entries format=duration,size -of default=nw=1 in.mp4`

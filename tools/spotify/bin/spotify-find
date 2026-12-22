@@ -1,0 +1,27 @@
+#!/bin/zsh
+# Finds a song's Spotify link by name, with no Spotify sign-in: spotify-find "title" ["artist"]
+# ListenBrainz knows songs' Spotify links. Apple's search corrects names that were misheard or misspelled.
+set -o pipefail
+[[ -n $1 && $1 != -* ]] || { print -u2 'Usage: spotify-find "title" ["artist"]'; exit 2 }
+songs=$(curl -fsS -m 8 -G https://itunes.apple.com/search --data-urlencode "term=$1 $2" -d entity=song -d limit=8 2>/dev/null) || songs='{"results":[]}'
+
+# As it was said, then each song Apple found: with its album, with only the title, and with its guests as artists.
+asked=$(jq -c --arg t "$1" --arg a "$2" '
+  def song($a; $r; $t): {artist_name: $a, release_name: $r, track_name: $t};
+  (if $a == "" then [] else [song($a; ""; $t)] end) + [.results[]
+    | .artistName as $by | (.trackName | sub(" *[(\\[](feat|with|ft)[^)\\]]*[)\\]]"; "")) as $title
+    | (.trackName | capture("[(\\[](feat|with|ft)\\.? (?<who>[^)\\]]*)").who // null) as $guests
+    | song($by; .collectionName; $title), song($by; ""; $title), (if $guests then song($by + " & " + $guests; ""; $title) else empty end)]' <<< $songs) || exit 1
+[[ $asked != '[]' ]] || { print -u2 "No song found for: $*"; exit 1 }
+found=$(curl -fsS -m 12 -H 'Content-Type: application/json' -d "$asked" https://labs.api.listenbrainz.org/spotify-id-from-metadata/json) \
+  || { print -u2 "Couldn't reach ListenBrainz, which knows the links"; exit 1 }
+
+# Songs by the artist that was asked for come first.
+lines=$(jq -r --arg a "$2" '
+  def plain: ascii_downcase | gsub("[^a-z0-9]"; "");
+  [.[] | select(.spotify_track_ids | length > 0) | {id: .spotify_track_ids[0], t: .track_name, a: .artist_name}]
+  | reduce .[] as $s ([]; if any(.[]; .id == $s.id) then . else . + [$s] end)
+  | (map(select($a == "" or (.a | plain | contains($a | plain)))) as $best | $best + (. - $best))[:6][]
+  | "spotify:track:\(.id)  \(.t), \(.a)"' <<< $found)
+[[ -n $lines ]] || { print -u2 "No Spotify link found for: $*"; exit 1 }
+print -r -- $lines

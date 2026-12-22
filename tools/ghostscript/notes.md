@@ -1,0 +1,2 @@
+- Compress: `gs -sDEVICE=pdfwrite -dPDFSETTINGS=/ebook -dNOPAUSE -dBATCH -dQUIET -sOutputFile=out.pdf in.pdf`. `/screen` is smaller and rougher, `/printer` is larger and finer.
+- Compare sizes afterwards. If the new file isn't smaller, remove the new one and say it was already compressed.

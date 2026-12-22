@@ -1,0 +1,18 @@
+{
+  "name": "Spotify",
+  "commands": [
+    "spotify-find"
+  ],
+  "about": "Find any song on Spotify by title and artist, to play it (Spotify's AppleScript can't search)",
+  "website": "https://listenbrainz.org",
+  "license": "MIT",
+  "words": [
+    "spotify",
+    "song",
+    "music",
+    "play",
+    "listen",
+    "cancion",
+    "musica"
+  ]
+}

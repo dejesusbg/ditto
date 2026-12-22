@@ -1,0 +1,16 @@
+{
+  "name": "WhatsApp",
+  "commands": [
+    "whatsapp-message"
+  ],
+  "about": "Type a WhatsApp message into someone's chat. The user presses Return to send it",
+  "website": "https://faq.whatsapp.com/5913398998672934",
+  "license": "MIT",
+  "words": [
+    "whatsapp",
+    "whatsap",
+    "wasap",
+    "message",
+    "mensaje"
+  ]
+}

@@ -1,0 +1,256 @@
+import AppKit
+import DittoCore
+import Foundation
+import Speech
+
+/// Ditto's own settings, from a terminal or from a request ("switch to Codex").
+struct Own {
+    let path: String
+    let settings = Settings()
+    let store = SetupStore()
+    /// Run by a request, so there's nobody at this terminal.
+    static let inRequest = ProcessInfo.processInfo.environment["DITTO"] != nil
+    static let words: Set = ["status", "model", "effort", "language", "key", "update", "updates", "version", "tools", "rate", "forget", "remove-data", "help"]
+    static let help = """
+        ditto-cli "what you'd say"               do it (--plan shows the first command and runs nothing)
+        ditto-cli status                         what's chosen now
+        ditto-cli model                          the models there are: model list
+        ditto-cli model <claude|codex|agy> [model] [effort]
+        ditto-cli effort <low|medium|high|…>     how hard the model thinks
+        ditto-cli language <en-GB|es-CO|…>       what you speak to Ditto
+        ditto-cli key <\(TalkKey.allCases.map(\.rawValue).joined(separator: "|"))>
+                                                 the key you hold to talk
+        ditto-cli tools                          the trusted list, and what's set up
+        ditto-cli tools add <name>               install one and set it up
+        ditto-cli tools setup <name> [choice]    set it up again, or change where it's used
+        ditto-cli tools remove <name>            forget its setup (it stays installed)
+        ditto-cli tools check <folder>           check an entry you're writing
+        ditto-cli update                         look for a new version now
+        ditto-cli updates <on|off>               whether Ditto updates itself
+        ditto-cli version
+        ditto-cli rate                           say how Ditto is doing, on the card
+        ditto-cli forget                         forget the conversation
+        ditto-cli remove-data                    remove everything Ditto keeps
+        """
+
+    struct Wrong: LocalizedError {
+        var errorDescription: String?
+        init(_ text: String) { errorDescription = text }
+    }
+
+    func run(_ args: [String]) async throws {
+        let rest = Array(args.dropFirst())
+        switch args[0] {
+        case "status": status()
+        case "model": try await model(rest)
+        case "effort":
+            guard rest.count == 1 else { throw Wrong("Usage: ditto-cli effort <low|medium|high|…>") }
+            try await model([settings.provider(in: path).rawValue, rest[0]])
+        case "language": try await language(rest)
+        case "key":
+            guard let word = rest.first else { print("Now: \(settings.talkKey.name)"); return }
+            guard let key = TalkKey(rawValue: word.lowercased()) else { throw Wrong("It can be: \(TalkKey.allCases.map(\.rawValue).joined(separator: ", "))") }
+            settings.setTalkKey(key)
+            settings.tell(.changed)
+            print("Now hold \(key.name) to talk")
+        case "update":
+            guard Ditto.isRelease else { throw Wrong("This copy was built from source. Update it with: git pull && scripts/bundle.sh") }
+            guard !NSRunningApplication.runningApplications(withBundleIdentifier: Settings.domain).isEmpty else { throw Wrong("Open Ditto first") }
+            settings.tell(.update)
+            print("Looking. A new version starts by itself when Ditto hasn't been used for ten minutes.")
+        case "updates":
+            guard let word = rest.first else { print(settings.updates ? "on" : "off"); return }
+            guard ["on", "off"].contains(word) else { throw Wrong("Usage: ditto-cli updates <on|off>") }
+            settings.updates = word == "on"
+            print(settings.updates ? "Ditto updates itself" : "Ditto stays at \(Ditto.version) until you update it")
+        case "version": print(Ditto.version)
+        case "tools": try await tools(rest)
+        case "rate":
+            guard !NSRunningApplication.runningApplications(withBundleIdentifier: Settings.domain).isEmpty else { throw Wrong("Open Ditto first") }
+            settings.tell(.rate)
+            print("The card is on screen")
+        case "forget": settings.tell(.forget); print("Conversation forgotten")
+        case "remove-data": try removeData()
+        default: print(Self.help)
+        }
+    }
+
+    private func name(_ provider: Provider) -> String {
+        let id = settings.model(for: provider) ?? provider.cheapest
+        return "\(provider.name), \(id) at \(settings.effort(for: provider) ?? Provider.lowest) effort"
+    }
+
+    private func status() {
+        let box = Toolbox.scan(path: path)
+        print("Model: \(name(settings.provider(in: path)))")
+        print("Language: \(settings.localeName)")
+        print("Key: \(settings.talkKey.name)")
+        print("Ditto: \(Ditto.version)\(Ditto.isRelease ? settings.updates ? ", updates itself" : "" : ", built from source")")
+        print("Tools: \(box.tools.count) on this Mac, \(box.installed.count) of \(box.trusted.count) trusted ones installed")
+        if let ratings = Ratings().summary { print("You said: \(ratings)") }
+    }
+
+    // MARK: The model
+
+    private func model(_ args: [String]) async throws {
+        guard let first = args.first, first != "list" else {
+            print("Now: \(name(settings.provider(in: path)))")
+            guard args.first == "list" else { return }
+            for provider in Provider.allCases {
+                guard provider.binary(in: path) != nil else { print("\n\(provider.rawValue): not installed (\(provider.website))"); continue }
+                print("\n\(provider.rawValue):\(Provider.offered.contains(provider) ? "" : " (Google's terms may not allow this)")")
+                for m in await provider.models(path: path) { print("  \(m.id)\(m.id == provider.cheapest ? " (default)" : "")  \(m.efforts.joined(separator: ", "))") }
+            }
+            return
+        }
+        var rest = args[...]
+        var provider = settings.provider(in: path)
+        if let named = Provider(rawValue: first.lowercased()) ?? Provider.allCases.first(where: { $0.name.lowercased() == first.lowercased() }) {
+            provider = named
+            rest = rest.dropFirst()
+        }
+        switch await provider.account(path: path) {
+        case .missing: throw Wrong("\(provider.product) isn't installed: \(provider.website)")
+        case .signedOut: throw Wrong("\(provider.name) is signed out. Pick it under Model in the menu bar to sign in.")
+        case .ready: break
+        }
+        var models = await provider.models(path: path)
+        var picked: Provider.Model?, effort: String?
+        for word in rest {
+            let word = word.lowercased()
+            if Provider.efforts.contains(word) { effort = word; continue }
+            var found = Self.match(word, in: models)
+            if found == nil, rest.count == args.count {  // no CLI named: another one may have it
+                for other in Provider.allCases where found == nil && other != provider && other.binary(in: path) != nil {
+                    let theirs = await other.models(path: path)
+                    if let theirsFound = Self.match(word, in: theirs) { (provider, models, found) = (other, theirs, theirsFound) }
+                }
+            }
+            guard let found else { throw Wrong("\(provider.name) has no “\(word)”. It has: \(models.map(\.id).joined(separator: ", "))") }
+            picked = found
+        }
+        let current = picked ?? models.first { $0.id == settings.model(for: provider) ?? provider.cheapest }
+        if let effort, let current, !current.efforts.contains(effort) { throw Wrong("\(current.name) takes: \(current.efforts.joined(separator: ", "))") }
+        settings.use(provider)
+        settings.set(picked, effort: effort, for: provider)
+        settings.tell(.changed)
+        print("Now using \(name(provider))")
+    }
+
+    static func match(_ word: String, in models: [Provider.Model]) -> Provider.Model? {
+        models.first { $0.id.lowercased() == word || $0.name.lowercased() == word }
+            ?? models.first { $0.id.lowercased().contains(word) || $0.name.lowercased().contains(word) }
+    }
+
+    // MARK: The language
+
+    private func language(_ args: [String]) async throws {
+        guard let id = args.first else { print("Now: \(settings.localeName)"); return }
+        // "es" means the user's own Spanish, if they have one.
+        let own = Locale.preferredLanguages.first { $0.lowercased().hasPrefix(id.lowercased() + "-") }
+        guard let locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: own ?? id)) else {
+            let all = await SpeechTranscriber.supportedLocales.map { $0.identifier(.bcp47) }.sorted()
+            throw Wrong("This Mac can't hear “\(id)”. It can: \(all.joined(separator: ", "))")
+        }
+        settings.setLocale(locale.identifier(.bcp47))
+        settings.tell(.changed)
+        print("Now listening in \(Locale.current.localizedString(forIdentifier: locale.identifier) ?? id)")
+    }
+
+    // MARK: Tools
+
+    private func tools(_ args: [String]) async throws {
+        let box = Toolbox.scan(path: path)
+        guard let verb = args.first else { list(box); return }
+        if verb == "check" {
+            guard args.count == 2 else { throw Wrong("Usage: ditto-cli tools check <folder>") }
+            let tool = try Catalog.read(URL(filePath: args[1]).standardizedFileURL)
+            print("\(tool.id) is fine: \(tool.commands.joined(separator: ", ")), \(tool.notes.count) characters of notes")
+            return
+        }
+        guard ["add", "setup", "remove"].contains(verb), args.count >= 2 else { throw Wrong(Self.help) }
+        if verb == "remove" {
+            store.forget(box.trusted(args[1])?.id ?? args[1])
+            print("Forgotten. Ditto asks again the next time it needs it.")
+            return
+        }
+        guard !Self.inRequest else { throw Wrong("Run this on its own, with nothing before or after it.") }
+        guard let tool = box.trusted(args[1]) else { throw Wrong("“\(args[1])” isn't on the trusted list: \(box.trusted.map(\.id).joined(separator: ", "))") }
+        let shell = Shell(path: path)
+        if !box.installed.contains(tool.id) {
+            guard let (command, from) = tool.installer(in: path) else { throw Wrong("Needs Homebrew or npm. Or get it from \(tool.website)") }
+            if let warning = tool.unofficial { print(warning) }
+            print("Install \(tool.name) from \(from)?\n$ \(command)\ny to go on: ", terminator: "")
+            guard readLine() == "y" else { print("Left alone."); return }
+            let out = try await shell.run(command)
+            guard Toolbox.scan(path: path).installed.contains(tool.id) else { throw Wrong("Couldn't install it:\n\(out.text)") }
+        } else if let warning = tool.unofficial { print(warning) }
+        let cards = TerminalCards()
+        switch await Onboarding(store: store, shell: shell).run(tool, to: args.count > 2 ? args[2] : nil, again: verb == "setup", show: { await cards.show($0, $1) }) {
+        case .ready: print("\(tool.name) is ready\(store.choice(for: tool).map { ": \($0.name)" } ?? "")")
+        case .notNow: print("Left alone.")
+        }
+    }
+
+    private func list(_ box: Toolbox) {
+        print("Trusted:")
+        for tool in box.trusted {
+            let state = !box.installed.contains(tool.id) ? "not installed" : store.isReady(tool) || tool.setup == nil ? store.choice(for: tool)?.name ?? "ready" : "checked when it's first used"
+            print("  \(tool.id) (\(tool.commands[0])): \(tool.about)\(tool.unofficial == nil ? "" : " [unofficial]") · \(state)")
+        }
+        let listed = Set(box.trusted.flatMap(\.commands))
+        print("Also on this Mac:")
+        for tool in box.tools where !listed.contains(tool.name) {
+            let state = box.own.contains(tool.name) ? "yours" : store.isAllowed(tool.name) || Runner.plain.contains(tool.name) ? "allowed" : "asks first"
+            print("  \(tool.name)\(tool.about.isEmpty ? "" : ": \(tool.about)") · \(state)")
+        }
+        print("Apps that take AppleScript:\n  " + box.apps.map(\.name).joined(separator: ", "))
+    }
+
+    // MARK: Starting over
+
+    private func removeData() throws {
+        if Self.inRequest {
+            guard !NSRunningApplication.runningApplications(withBundleIdentifier: Settings.domain).isEmpty else { throw Wrong("Only the user can do this, in Terminal: ditto-cli remove-data") }
+            settings.tell(.askToRemoveAll)
+            print("The user is being asked on screen")
+            return
+        }
+        print("This deletes Ditto's saved commands and settings, and forgets what you said.\nYour own tools and notes in \(Toolbox.home.path) go to the Trash.\ny to go on: ", terminator: "")
+        guard readLine() == "y" else { print("Left alone."); return }
+        try Toolbox.removeAll()
+        settings.removeAll()
+        settings.tell(.forget)
+        settings.tell(.changed)
+        print("All data removed")
+    }
+}
+
+/// The setup cards as text.
+final class TerminalCards: @unchecked Sendable {
+    private var pressed: Onboarding.Card?
+
+    func show(_ card: Onboarding.Card, _ met: @Sendable () async -> Bool) async -> Onboarding.Press {
+        switch card {
+        case .choice(let title, _, let options):
+            print(title)
+            for (i, option) in options.enumerated() { print("  \(i + 1). \(option.name)") }
+            print("Number, or return for not now: ", terminator: "")
+            guard let n = readLine().flatMap(Int.init), options.indices.contains(n - 1) else { return .notNow }
+            return .chose(options[n - 1].id)
+        case .step(let title, let line, let button, _, _):
+            if pressed != card {
+                print("\n\(title)\n\(line)\nReturn to “\(button)”, or n for not now: ", terminator: "")
+                guard let answer = readLine(), answer != "n" else { return .notNow }
+                pressed = card
+                return .button
+            }
+            print("Waiting for it. Control-C stops.")
+            while !Task.isCancelled {
+                if await met() { return .met }
+                try? await Task.sleep(for: .seconds(1.5))
+            }
+            return .notNow
+        }
+    }
+}

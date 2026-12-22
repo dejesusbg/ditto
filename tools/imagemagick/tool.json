@@ -1,0 +1,27 @@
+{
+  "name": "ImageMagick",
+  "commands": [
+    "magick"
+  ],
+  "about": "Edit pictures: join, crop, add text or borders, change colours",
+  "website": "https://imagemagick.org",
+  "license": "ImageMagick",
+  "words": [
+    "imagemagick",
+    "image",
+    "photo",
+    "picture",
+    "collage"
+  ],
+  "install": {
+    "brew": "imagemagick"
+  },
+  "writes": [
+    "last"
+  ],
+  "question": "Change the original pictures?",
+  "asks": [
+    "mogrify"
+  ],
+  "refuse": ["*|", "*ephemeral:", "*msl:"]
+}

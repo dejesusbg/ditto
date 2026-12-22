@@ -1,0 +1,4 @@
+- Video: `yt-dlp -P ~/Downloads --no-playlist -S ext:mp4:m4a "<url>"`
+- Only audio: `yt-dlp -x --audio-format mp3 -P ~/Downloads --no-playlist "<url>"` (needs ffmpeg)
+- Take the link from the request. Without one, use the front tab's address if a browser is in front.
+- A whole playlist only when the user says so.

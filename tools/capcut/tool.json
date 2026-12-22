@@ -1,0 +1,19 @@
+{
+  "name": "CapCut",
+  "commands": [
+    "capcut-cli",
+    "capcut"
+  ],
+  "about": "Read and edit CapCut projects: clips, text, subtitles, speed, volume",
+  "website": "https://github.com/renezander030/capcut-cli",
+  "license": "MIT",
+  "words": [
+    "capcut",
+    "subtitle",
+    "caption"
+  ],
+  "install": {
+    "npm": "capcut-cli@0.38.0", "date": "2026-12-22"
+  },
+  "refuse": ["--force-write", "--tts-cmd", "--ffmpeg-cmd", "--ffprobe-cmd", "--whisper-cmd", "--command"]
+}

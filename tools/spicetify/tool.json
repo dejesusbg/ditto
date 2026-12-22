@@ -1,0 +1,21 @@
+{
+  "name": "spicetify",
+  "commands": [
+    "spicetify"
+  ],
+  "about": "Change how the Spotify app looks and works: themes, colours, extensions. Doesn't find or play music",
+  "website": "https://spicetify.app",
+  "license": "LGPL-2.1",
+  "words": [
+    "spicetify",
+    "theme"
+  ],
+  "install": {
+    "brew": "spicetify-cli"
+  },
+  "unofficial": "Not made by Spotify. It changes the Spotify app on this Mac.",
+  "refuse": [
+    "watch",
+    "spotify-updates"
+  ]
+}

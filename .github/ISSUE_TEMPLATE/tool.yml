@@ -1,0 +1,19 @@
+name: Suggest a tool
+description: A command-line tool that Ditto should know
+labels: [tool]
+body:
+  - type: input
+    id: link
+    attributes:
+      label: Where is it?
+      placeholder: https://github.com/someone/tool
+    validations: { required: true }
+  - type: textarea
+    id: say
+    attributes:
+      label: What would you say to Ditto with it?
+      placeholder: '"Add this page to my reading list"'
+    validations: { required: true }
+  - type: markdown
+    attributes:
+      value: "You can also [add it yourself](https://github.com/dejesusbg/ditto/blob/main/CONTRIBUTING.md): two small files, no Swift."

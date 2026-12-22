@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDisplayName</key><string>Ditto</string>
+	<key>CFBundleExecutable</key><string>Ditto</string>
+	<key>CFBundleIconFile</key><string>AppIcon</string>
+	<key>CFBundleIdentifier</key><string>dev.ditto.voice</string>
+	<key>CFBundleName</key><string>Ditto</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleShortVersionString</key><string>0.1.0</string>
+	<key>CFBundleVersion</key><string>1</string>
+	<key>LSMinimumSystemVersion</key><string>26.0</string>
+	<key>LSUIElement</key><true/>
+	<key>NSMicrophoneUsageDescription</key><string>Ditto listens only while you hold its key. Your voice is turned into text on this Mac.</string>
+	<key>NSSpeechRecognitionUsageDescription</key><string>Ditto turns what you say into text on this Mac.</string>
+	<key>NSAppleEventsUsageDescription</key><string>Ditto does what you asked for in this app.</string>
+</dict>
+</plist>

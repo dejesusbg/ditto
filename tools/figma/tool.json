@@ -1,0 +1,72 @@
+{
+  "name": "Figma",
+  "commands": [
+    "figma-cli",
+    "figma-ds-cli"
+  ],
+  "about": "Read and edit the Figma file that's open",
+  "website": "https://github.com/silships/figma-cli",
+  "license": "MIT",
+  "words": [
+    "figma"
+  ],
+  "install": {
+    "npm": "figma-ds-cli@2.4.0", "date": "2026-12-22"
+  },
+  "setup": {
+    "question": "Where do you use Figma?",
+    "choices": [
+      {
+        "id": "desktop",
+        "name": "Desktop App",
+        "likely": "mdfind \"kMDItemCFBundleIdentifier == 'com.figma.Desktop' && kMDItemLastUsedDate >= \\$time.now(-2592000)\" | grep -q .",
+        "tell": "The user works in the Figma desktop app, through the FigCli plugin.",
+        "steps": [
+          {
+            "run": "figma-cli daemon start --force; for i in 1 2 3 4 5 6; do curl -s -m 3 -H \"X-Daemon-Token: $(cat ~/.figma-ds-cli/.daemon-token)\" http://127.0.0.1:3456/health | grep -q '\"plugin\":true' && break; sleep 0.5; done",
+            "check": "curl -s -m 3 -H \"X-Daemon-Token: $(cat ~/.figma-ds-cli/.daemon-token)\" http://127.0.0.1:3456/health | grep -q '\"plugin\":true'"
+          },
+          {
+            "title": "Add Figma’s plugin",
+            "line": "Plugins → Development → Import from manifest.\nThen press ⇧⌘G and paste.",
+            "button": "Copy Path and Open Figma",
+            "run": "printf %s \"$(npm root -g)/figma-ds-cli/plugin/manifest.json\" | pbcopy; open -a Figma",
+            "check": "grep -q 'figma-ds-cli/plugin/manifest.json' \"$HOME/Library/Application Support/Figma/settings.json\""
+          },
+          {
+            "title": "Start the plugin",
+            "line": "In your file: Plugins → Development → FigCli.\nKeep its small window open.",
+            "button": "Open Figma",
+            "run": "open -a Figma",
+            "check": "curl -s -m 3 -H \"X-Daemon-Token: $(cat ~/.figma-ds-cli/.daemon-token)\" http://127.0.0.1:3456/health | grep -q '\"plugin\":true'"
+          }
+        ]
+      },
+      {
+        "id": "chrome",
+        "name": "Chrome",
+        "likely": "! mdfind \"kMDItemCFBundleIdentifier == 'com.figma.Desktop' && kMDItemLastUsedDate >= \\$time.now(-2592000)\" | grep -q . && mdfind \"kMDItemCFBundleIdentifier == 'com.google.Chrome' && kMDItemLastUsedDate >= \\$time.now(-2592000)\" | grep -q .",
+        "tell": "The user works in Figma in a separate Chrome window.",
+        "steps": [
+          {
+            "title": "Open your file in Chrome",
+            "line": "A separate Chrome window opens.\nSign in to Figma there and open your file.",
+            "button": "Open Chrome",
+            "run": "figma-cli connect --browser",
+            "check": "curl -s -m 3 -H \"X-Daemon-Token: $(cat ~/.figma-ds-cli/.daemon-token)\" http://127.0.0.1:3456/health | grep -q '\"cdp\":true'"
+          }
+        ]
+      }
+    ]
+  },
+  "refuse": [
+    "",
+    "connect",
+    "init",
+    "setup",
+    "unpatch",
+    "daemon",
+    "status"
+  ],
+  "writes": ["--save"]
+}

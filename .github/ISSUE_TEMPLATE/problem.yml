@@ -1,0 +1,26 @@
+name: Problem
+description: Ditto did the wrong thing, or nothing
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Everything here is public. Leave out names, addresses and anything else you wouldn't post."
+  - type: textarea
+    id: said
+    attributes:
+      label: What did you say, and what happened?
+      placeholder: 'I said "turn my last video into a GIF". It said it was done, but there was no GIF.'
+    validations: { required: true }
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: Report a Problem in Ditto's menu fills this in. It has the names of the programs that ran, and nothing they were given.
+    validations: { required: false }
+  - type: textarea
+    id: more
+    attributes:
+      label: The commands, if you want to share them
+      description: 'Run `ditto-cli --verbose "what you said"` in a terminal. Check what it prints before you paste it.'
+      render: text
+    validations: { required: false }

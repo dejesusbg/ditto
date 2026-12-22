@@ -1,0 +1,2 @@
+- Work in the repo's own folder: `git -C "<folder>" status --short`. If the user didn't say which repo, find it first.
+- Commit only what was asked for, and never with `--no-verify`.

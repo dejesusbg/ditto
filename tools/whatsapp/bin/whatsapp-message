@@ -1,0 +1,14 @@
+#!/bin/zsh
+# Opens a WhatsApp chat with a message already typed, through WhatsApp's own links. It sends nothing:
+# the user presses Return. whatsapp-message "text" ["+573001234567"]
+[[ -n $1 && $1 != -* ]] || { print -u2 'Usage: whatsapp-message "text" ["+country code and number"]'; exit 2 }
+number=${2//[^0-9+]/}
+[[ $number == 00* ]] && number=+${number#00}
+if [[ -n $2 && $number != +[1-9]* ]]; then
+  print -u2 "The number needs its country code, like +57 300 123 4567"; exit 1
+fi
+digits=${number//+/}
+text=$(jq -rn --arg text "$1" '$text | @uri') || exit 1
+# With no number, WhatsApp asks who it's for. Without the app, the same link opens in the browser.
+open "whatsapp://send?${digits:+phone=$digits&}text=$text" 2>/dev/null || open "https://wa.me/$digits?text=$text" || exit 1
+if [[ -n $digits ]]; then print "Typed in the chat with $2, not sent"; else print "Typed, not sent: the user picks the chat"; fi

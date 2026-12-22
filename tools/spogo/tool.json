@@ -1,0 +1,47 @@
+{
+  "name": "Spotify library",
+  "commands": [
+    "spogo"
+  ],
+  "about": "Spotify albums, playlists and the user's own library. Needs a one-time setup, so not for a single song",
+  "website": "https://github.com/openclaw/spogo",
+  "license": "MIT",
+  "words": [
+    "spogo",
+    "playlist",
+    "album"
+  ],
+  "install": {
+    "brew": "steipete/tap/spogo"
+  },
+  "unofficial": "Not made by Spotify, but you sign in on Spotify’s own page.",
+  "setup": {
+    "steps": [
+      {
+        "run": "test -s \"$HOME/Library/Application Support/spogo/oauth/default.json\" && spogo auth oauth login",
+        "check": "test -s \"$HOME/Library/Application Support/spogo/oauth/default.json\" && spogo --engine web --auth oauth search track hello --limit 1 --plain"
+      },
+      {
+        "title": "Create your Spotify app",
+        "line": "Spotify asks for one so Ditto can search.\nFree with Premium, about two minutes.",
+        "button": "Copy Address, Open Spotify",
+        "run": "printf %s http://127.0.0.1:8888/callback | pbcopy; open https://developer.spotify.com/dashboard; touch \"${TMPDIR:-/tmp}/ditto-spotify\"",
+        "check": "test -s \"$HOME/Library/Application Support/spogo/oauth/default.json\" || test -n \"$(find \"${TMPDIR:-/tmp}/ditto-spotify\" -mmin -60 2>/dev/null)\""
+      },
+      {
+        "title": "Connect your Spotify app",
+        "line": "Paste the address as its Redirect URI, save,\nthen copy its Client ID and press Connect.",
+        "button": "Connect",
+        "run": "id=$(pbpaste | tr -d \"[:space:]\"); [[ $id =~ \"^[0-9a-f]{32}$\" ]] || { echo \"Copy the app’s Client ID first\"; exit 1; }; spogo auth oauth login --client-id \"$id\" && spogo --engine web --auth oauth search track hello --limit 1 --plain",
+        "check": "test -s \"$HOME/Library/Application Support/spogo/oauth/default.json\" && spogo --engine web --auth oauth search track hello --limit 1 --plain"
+      }
+    ]
+  },
+  "refuse": [
+    "auth",
+    "watch"
+  ],
+  "asks": ["playlist remove", "playlist unfollow", "library tracks remove", "library albums remove", "library artists unfollow", "queue clear"],
+  "question": "Remove this from your Spotify?",
+  "values": ["--config", "--profile", "--timeout", "--market", "--language", "--device", "--engine", "--auth"]
+}

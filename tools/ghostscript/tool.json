@@ -1,0 +1,21 @@
+{
+  "name": "Ghostscript",
+  "commands": [
+    "gs"
+  ],
+  "about": "Make PDFs smaller",
+  "website": "https://www.ghostscript.com",
+  "license": "AGPL-3.0-or-later",
+  "words": [
+    "ghostscript",
+    "pdf"
+  ],
+  "install": {
+    "brew": "ghostscript"
+  },
+  "refuse": ["-dNOSAFER", "-dDELAYSAFER", "*%pipe%", "*|"],
+  "writes": [
+    "-sOutputFile",
+    "-o"
+  ]
+}

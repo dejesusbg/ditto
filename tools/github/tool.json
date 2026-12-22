@@ -1,0 +1,88 @@
+{
+  "name": "GitHub",
+  "commands": [
+    "gh"
+  ],
+  "about": "GitHub: pull requests, issues, repos, releases, checks",
+  "website": "https://cli.github.com",
+  "license": "MIT",
+  "words": [
+    "github",
+    "repo",
+    "pr",
+    "issue"
+  ],
+  "install": {
+    "brew": "gh"
+  },
+  "setup": {
+    "steps": [
+      {
+        "title": "Sign in to GitHub",
+        "line": "Terminal opens, then your browser.",
+        "button": "Sign In",
+        "terminal": "gh auth login --web",
+        "check": "gh auth status"
+      }
+    ]
+  },
+  "refuse": [
+    "auth login",
+    "auth logout",
+    "auth refresh",
+    "auth token",
+    "auth setup-git"
+  ],
+  "question": "Change this on GitHub?",
+  "values": [
+    "-R",
+    "--repo"
+  ],
+  "opens": [
+    "~/.config/gh",
+    "~/.ssh",
+    "~/.git-credentials"
+  ],
+  "runs": [
+    "pr list",
+    "pr view",
+    "pr status",
+    "pr checks",
+    "pr diff",
+    "pr checkout",
+    "issue list",
+    "issue view",
+    "issue status",
+    "repo list",
+    "repo view",
+    "repo clone",
+    "release list",
+    "release view",
+    "release download",
+    "run list",
+    "run view",
+    "run watch",
+    "run download",
+    "workflow list",
+    "workflow view",
+    "gist list",
+    "gist view",
+    "gist clone",
+    "label list",
+    "search",
+    "browse",
+    "status",
+    "auth status",
+    "api",
+    "project list",
+    "project view",
+    "cache list",
+    "ruleset list",
+    "ruleset view",
+    "org list",
+    "completion",
+    "help",
+    "version"
+  ],
+  "asks": ["api -X", "api --method", "api -f", "api -F", "api --field", "api --raw-field", "api --input", "api graphql", "pr checkout --force", "pr checkout -f", "repo clone -c", "repo clone --config", "repo clone -u", "repo clone --upload-pack", "gist clone -c", "gist clone --config", "gist clone -u", "gist clone --upload-pack"]
+}

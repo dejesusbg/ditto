@@ -1,0 +1,64 @@
+{
+  "name": "git",
+  "commands": [
+    "git"
+  ],
+  "about": "Version control for code",
+  "website": "https://git-scm.com",
+  "license": "GPL-2.0",
+  "words": [
+    "git",
+    "commit",
+    "branch"
+  ],
+  "install": {
+    "brew": "git"
+  },
+  "question": "Change the git repo?",
+  "values": [
+    "-C",
+    "-c",
+    "--git-dir",
+    "--work-tree",
+    "--namespace"
+  ],
+  "opens": [
+    "~/.ssh",
+    "~/.git-credentials",
+    "~/.config/git/credentials"
+  ],
+  "runs": [
+    "status",
+    "log",
+    "diff",
+    "show",
+    "branch",
+    "remote",
+    "fetch",
+    "add",
+    "commit",
+    "stash list",
+    "stash show",
+    "stash push",
+    "switch",
+    "blame",
+    "shortlog",
+    "describe",
+    "rev-parse",
+    "ls-files",
+    "ls-remote",
+    "grep",
+    "tag",
+    "clone",
+    "init",
+    "reflog",
+    "rev-list",
+    "config get",
+    "config list",
+    "worktree list",
+    "pull",
+    "count-objects",
+    "cat-file"
+  ],
+  "asks": ["-c", "--config-env", "--exec-path", "branch -d", "branch -D", "branch -m", "branch -M", "branch -f", "branch --force", "branch --delete", "branch --move", "tag -d", "tag -f", "tag --delete", "tag --force", "switch -f", "switch --force", "switch --discard-changes", "switch -C", "commit --no-verify", "commit -n", "remote add", "remote remove", "remote rm", "remote rename", "remote set-url", "remote prune", "fetch --prune", "pull --force", "pull -f", "pull --rebase", "clone -c", "clone --config", "clone -u", "ls-remote --upload-pack", "fetch --upload-pack", "diff --ext-diff", "diff --output", "log --output", "show --output", "grep -O", "reflog expire", "reflog delete", "init --template", "clone --template", "clone --upload-pack", "pull --upload-pack", "ls-remote --exec", "grep --open-files-in-pager"]
+}

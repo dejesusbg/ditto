@@ -1,0 +1,14 @@
+{
+  "name": "ditto-voice",
+  "version": "0.0.0",
+  "description": "Hold a key, say what you want done, and keep working. A Mac app that does it with the command-line tools you already have.",
+  "license": "MIT",
+  "homepage": "https://github.com/dejesusbg/ditto",
+  "repository": { "type": "git", "url": "git+https://github.com/dejesusbg/ditto.git" },
+  "bugs": "https://github.com/dejesusbg/ditto/issues",
+  "bin": { "ditto-voice": "install.sh" },
+  "files": ["install.sh", "Ditto.app"],
+  "os": ["darwin"],
+  "cpu": ["arm64"],
+  "keywords": ["mac", "voice", "assistant", "cli", "automation", "claude", "codex"]
+}

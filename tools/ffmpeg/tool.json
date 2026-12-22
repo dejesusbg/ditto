@@ -1,0 +1,25 @@
+{
+  "name": "ffmpeg",
+  "commands": [
+    "ffmpeg",
+    "ffprobe"
+  ],
+  "about": "Convert, cut, join and compress video and audio",
+  "website": "https://ffmpeg.org",
+  "license": "GPL-2.0-or-later",
+  "words": [
+    "ffmpeg",
+    "video",
+    "gif",
+    "audio",
+    "mp4",
+    "mp3"
+  ],
+  "install": {
+    "brew": "ffmpeg"
+  },
+  "question": "Write over a file?",
+  "asks": [
+    "-y"
+  ]
+}

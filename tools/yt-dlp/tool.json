@@ -1,0 +1,22 @@
+{
+  "name": "yt-dlp",
+  "commands": [
+    "yt-dlp"
+  ],
+  "about": "Download video or audio from YouTube and many other sites",
+  "website": "https://github.com/yt-dlp/yt-dlp",
+  "license": "Unlicense",
+  "words": [
+    "youtube",
+    "download"
+  ],
+  "install": {
+    "brew": "yt-dlp"
+  },
+  "refuse": ["--exec", "--cookies-from-browser", "--cookies", "--config-locations", "--config-location", "--netrc", "--netrc-cmd", "-n", "--downloader", "--external-downloader", "--plugin-dirs", "--enable-file-urls", "--ap-password", "-p", "--ffmpeg-location", "--use-postprocessor"],
+  "question": "Write over a file?",
+  "asks": [
+    "--force-overwrites",
+    "--rm-cache-dir"
+  ]
+}

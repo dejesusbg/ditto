@@ -1,0 +1,5 @@
+- The user's own newest pull request, in any repo: `gh search prs --author=@me --sort=created --limit=1 --json title,url,repository`
+- Find a repo by name: `gh repo list --limit 200 --json nameWithOwner -q '.[].nameWithOwner' | grep -i <name>`
+- Outside a repo's folder, always pass `--repo owner/name`.
+- `gh issue create` and `gh pr create` need `--title` and `--body`, or they stop to ask.
+- "Open" something means its page: `open "<url>"`.

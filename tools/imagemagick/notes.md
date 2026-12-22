@@ -1,0 +1,4 @@
+- Only resizing or changing the format? macOS does it alone: `sips -Z 1600 in.png --out out.png`, `sips -s format jpeg in.heic --out out.jpg`.
+- `magick in.png <changes> out.png`. Give the result a new name, never the original's.
+- Side by side: `magick a.png b.png +append out.png`; one below the other: `-append`.
+- Remove a plain background: `-fuzz 8% -transparent white`.
