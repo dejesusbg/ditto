@@ -7,8 +7,10 @@ import Foundation
 //   --with <claude|codex|agy>       which CLI thinks, for this once (default: what's chosen)
 //   --model <name>, --effort <e>    one of its models, and how hard it thinks
 //   --talk                          a conversation: one request per line, each knows the ones before
+//   --front <app>                   as if that app were in front, for requests about "this"
 //   --fresh                         don't use or save what worked before
 //   --audio <file>                  take the request from a recording
+//   --heard                         only write down what's said in it
 //   --locale <id>                   the recording's language (default: this Mac's)
 // Ditto's own settings, tools and data: see Own.swift, or `ditto-cli help`.
 
@@ -24,14 +26,14 @@ var args = Array(CommandLine.arguments.dropFirst())
     return args[i + 1]
 }
 
-let plan = flag("--plan"), verbose = flag("--verbose"), talk = flag("--talk"), fresh = flag("--fresh")
+let plan = flag("--plan"), heard = flag("--heard"), verbose = flag("--verbose"), talk = flag("--talk"), fresh = flag("--fresh")
 let path = await Shell.loginPath()
 let settings = Settings()
 let with = value("--with")
 guard let provider = with.map(Provider.init(rawValue:)) ?? settings.provider(in: path) else { print("--with takes claude, codex or agy"); exit(2) }
 let model = value("--model") ?? settings.model(for: provider), effort = value("--effort") ?? settings.effort(for: provider)
 let locale = value("--locale").map(Locale.init(identifier:)) ?? settings.locale
-let audio = value("--audio")
+let audio = value("--audio"), front = value("--front")
 
 if args.first == "--help" { args = ["help"] }
 if let first = args.first, Own.words.contains(first) {
@@ -42,13 +44,16 @@ guard !Own.inRequest else { print("✗ A request can't start another one"); exit
 let box = Toolbox.scan(path: path)
 var runner = Runner(box: box, shell: Shell(path: path))
 runner.planOnly = plan
-if fresh { runner.recipes = Recipes(file: FileManager.default.temporaryDirectory.appending(path: "ditto-\(UUID().uuidString).jsonl")) }
+if fresh {
+    runner.recipes = Recipes(file: FileManager.default.temporaryDirectory.appending(path: "ditto-\(UUID().uuidString).jsonl"))
+    runner.names = Names(file: FileManager.default.temporaryDirectory.appending(path: "ditto-\(UUID().uuidString).txt"))
+}
 
 @MainActor func handle(_ request: String) async throws -> Bool {
     let session = try ModelSession(provider, path: path, model: model, effort: effort, system: Prompt.system(box))
     defer { session.close() }
     let started = Date()
-    let outcome = await runner.run(request, session: session, onEvent: { event in
+    let outcome = await runner.run(request, session: session, frontApp: front, onEvent: { event in
         switch event {
         case .status(let s): print("… \(s)")
         case .command(let c): if verbose || plan { print("$ \(c)") }
@@ -84,11 +89,17 @@ do {
     }
     var request = args.joined(separator: " ")
     if let audio {
-        request = try await SpeechText.transcribe(file: URL(filePath: audio), locale: locale, names: box.tools.map(\.name) + box.apps.map(\.name))
+        let whisper = Whisper()
+        let place = settings.whisper(in: path)
+        if let place { whisper.wake(place) }
+        request = try await SpeechText.transcribe(file: URL(filePath: audio), locale: locale, whisper: place == nil ? nil : whisper, names: Names().worthHearing(in: box))
         print("heard: \(request)")
+        if heard { exit(0) }
     }
     guard !request.isEmpty else { print(Own.help); exit(2) }
-    if try await !handle(request) { exit(1) }
+    let worked = try await handle(request)
+    if fresh, verbose, !runner.names.all().isEmpty { print("Would learn: \(runner.names.all().joined(separator: ", "))") }
+    if !worked { exit(1) }
 } catch {
     print("✗ \(error.localizedDescription)")
     exit(1)

@@ -222,6 +222,16 @@ private actor Hands {
         #expect(!toy.recipes.all().contains { $0.command == "open toy.html" })  // the old way is forgotten
     }
 
+    /// "What do you think of this?" with the tool's app in front is about that tool.
+    @Test func theAppInFrontBringsItsNotes() async {
+        let toy = Toy()
+        for (front, request, times) in [("Toy", "what's this?", 1), ("Toy", "what's this toy?", 1), ("Notes", "what's this?", 0), (nil, "what's this?", 0)] as [(String?, String, Int)] {
+            let s = FakeSession(["SAY: A car"])
+            _ = await toy.runner().run(request, session: s, frontApp: front, ask: { _, _ in .no })
+            #expect(s.heard[0].components(separatedBy: "NOTES ABOUT TOY").count - 1 == times, "\(front ?? "nothing"): \(request)")
+        }
+    }
+
     @Test func onlyOnce() async {
         let toy = Toy(), hands = Hands([])
         toy.make("wound"); toy.make("on")

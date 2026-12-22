@@ -107,6 +107,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let language = NSMenuItem(title: "Spoken Language", action: nil, keyEquivalent: "")
         language.submenu = languages
         menu.addItem(language)
+        if Whisper.find(in: jobs.path) != nil {
+            let ears = NSMenu()
+            for ear in Settings.Ears.allCases {
+                let entry = MenuAction(ear.name) { [jobs] in jobs.settings.setEars(ear) }
+                entry.subtitle = ear == .apple ? "Quicker, and uses little memory" : "Better with names and accents"
+                entry.state = ear == jobs.settings.ears ? .on : .off
+                ears.addItem(entry)
+            }
+            let item = NSMenuItem(title: "Speech Recognition", action: nil, keyEquivalent: "")
+            item.submenu = ears
+            menu.addItem(item)
+        }
         let keys = NSMenu()
         for key in TalkKey.allCases {
             let entry = MenuAction(key.name) { [jobs] in jobs.use(key) }

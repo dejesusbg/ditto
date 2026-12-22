@@ -69,13 +69,23 @@ public struct Settings: @unchecked Sendable {
     public var localeName: String { [locale.language.languageCode?.identifier, locale.region?.identifier].compactMap(\.self).joined(separator: "-") }
     public func setLocale(_ id: String?) { set(id, "locale") }
 
+    /// Who writes down what the user says.
+    public enum Ears: String, CaseIterable, Sendable {
+        case apple, whisper
+        public var name: String { self == .apple ? "Apple" : "Whisper" }
+    }
+    /// Whisper, on Macs with memory to spare. It only counts if it's on this Mac: `Whisper.find`.
+    public var ears: Ears { defaults.string(forKey: "ears").flatMap(Ears.init) ?? (ProcessInfo.processInfo.physicalMemory >= 16 << 30 ? .whisper : .apple) }
+    public func setEars(_ ears: Ears) { set(ears.rawValue, "ears") }
+    public func whisper(in path: String) -> Whisper.Place? { ears == .whisper ? Whisper.find(in: path) : nil }
+
     public var isSetUp: Bool {
         get { defaults.bool(forKey: "setUp") }
         nonmutating set { defaults.set(newValue, forKey: "setUp") }
     }
 
     public func removeAll() {
-        for key in ["provider", "locale", "setUp", "key", "updates", "asksToRate", "askedToRate"] + Provider.allCases.flatMap({ ["model.\($0.rawValue)", "effort.\($0.rawValue)"] }) { defaults.removeObject(forKey: key) }
+        for key in ["provider", "locale", "ears", "setUp", "key", "updates", "asksToRate", "askedToRate"] + Provider.allCases.flatMap({ ["model.\($0.rawValue)", "effort.\($0.rawValue)"] }) { defaults.removeObject(forKey: key) }
     }
 
     // MARK: Telling the app

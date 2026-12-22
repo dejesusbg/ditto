@@ -27,6 +27,8 @@ public struct Runner: Sendable {
     public var shell: Shell
     public var recipes: Recipes
     public var setups: SetupStore
+    /// Where names that were misheard go.
+    public var names = Names()
     /// What came before, shared by all requests.
     public var talk: Conversation
     public var maxSteps = 12
@@ -51,11 +53,11 @@ public struct Runner: Sendable {
                     ask: @escaping @Sendable (_ question: String, _ command: String?) async -> Answer,
                     card: @escaping Onboarding.Show = { _, _ in .notNow }) async -> Outcome {
         let earlier = talk.earlier()
-        let turn = talk.start(request)
+        let turn = talk.start(request), used = Used()
         let outcome = await work(request, earlier: earlier, session: session, frontApp: frontApp, user: User(onEvent: { event in
             switch event {
-            case .command(let c): talk.add(.ran(c), to: turn)
-            case .output(let out): talk.add(.printed(out.ok ? out.text : "(it failed) " + out.text), to: turn)
+            case .command(let c): talk.add(.ran(c), to: turn); used.ran(c)
+            case .output(let out): if out.ok { used.worked() }; talk.add(.printed(out.ok ? out.text : "(it failed) " + out.text), to: turn)
             case .status: break
             }
             await onEvent(event)
@@ -70,7 +72,9 @@ public struct Runner: Sendable {
             return answer
         }, card: card))
         switch outcome {
-        case .done(let s), .answer(let s): talk.add(.answered(s), to: turn)
+        case .done(let s), .answer(let s):
+            talk.add(.answered(s), to: turn)
+            if !planOnly { for name in Names.corrected(request, in: used.commands, shown: s) { names.add(name) } }
         case .cant(let s): talk.add(.answered("Can't: " + s), to: turn)
         case .declined: talk.add(.declined, to: turn)
         case .missing(let tool): talk.add(.answered("Can't: \(tool.name) has to be installed by hand"), to: turn)
@@ -79,6 +83,15 @@ public struct Runner: Sendable {
         case .failed(let s): talk.add(s == "Stopped" || Task.isCancelled ? .stopped : .failed(s), to: turn)
         }
         return outcome
+    }
+
+    /// The commands that worked: names in them are spelled right.
+    private final class Used: @unchecked Sendable {
+        private let lock = NSLock()
+        private var last = "", good: [String] = []
+        var commands: [String] { lock.withLock { good } }
+        func ran(_ command: String) { lock.withLock { last = command } }
+        func worked() { lock.withLock { good.append(last) } }
     }
 
     /// What the user is asked, and how.
@@ -100,7 +113,7 @@ public struct Runner: Sendable {
         do {
             var box = box
             var pictures: [Picture] = []
-            var message = Prompt.request(request, earlier: earlier, frontApp: frontApp, openApps: Toolbox.open(), manuals: await manuals(for: request, in: box),
+            var message = Prompt.request(request, earlier: earlier, frontApp: frontApp, openApps: Toolbox.open(), manuals: await manuals(for: request, front: frontApp, in: box),
                                          worked: recipes.similar(to: request))
             var lastGood: String?
             // A request that needed something said before or after it is no recipe for the next one.
@@ -428,8 +441,10 @@ public struct Runner: Sendable {
 
     /// How the tools and apps the user named work, so the model rarely has to ask. A tool that isn't on
     /// the list is left alone until the user allows it: even `--help` runs it.
-    private func manuals(for request: String, in box: Toolbox) async -> [(String, String)] {
-        var found = box.trustedNamed(in: request).prefix(3).map { tool in
+    /// `front`: with Figma in front, "this card" is about Figma without saying so.
+    private func manuals(for request: String, front: String? = nil, in box: Toolbox) async -> [(String, String)] {
+        let named = box.trustedNamed(in: request), near = front.map(box.trustedNamed(in:)) ?? []
+        var found = (named + near.filter { !named.contains($0) }).prefix(3).map { tool in
             (tool.commands[0], [setups.choice(for: tool)?.tell, tool.notes].compactMap(\.self).joined(separator: "\n"))
         }
         let listed = Set(box.trusted.flatMap(\.commands))

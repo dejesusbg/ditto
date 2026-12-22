@@ -60,12 +60,29 @@ ditto-cli --talk                           # a conversation, one request per lin
 
 ditto-cli model claude sonnet medium       # which AI, which model, how hard it thinks
 ditto-cli language es-CO                   # what you speak
+ditto-cli hearing whisper                  # who writes it down: see below
+ditto-cli names add "Laufey"               # a name to hear right from now on
 ditto-cli key fn                           # the key you hold: fn, right-command or right-option
 ditto-cli tools                            # the trusted list, and what else is on this Mac
 ditto-cli help                             # the rest
 ```
 
 Ditto can run these on itself, so "switch to Codex", "think harder" and "I'll speak Spanish from now on" work by voice.
+
+### How well it hears you
+
+Apple's speech recognition writes down what you say. It's fast, but it struggles with names and accents. If you have
+[MLX Whisper](https://pypi.org/project/mlx-whisper/) and its `whisper-large-v3-turbo` model on a Mac with 16 GB of memory or
+more, Ditto uses that for the final text instead. It adds about a third of a second, and up to 1.6 GB of memory until Ditto
+hasn't been used for five minutes. Pick either one in the menu bar under **Speech Recognition**.
+
+```sh
+uv tool install mlx-whisper
+mlx_whisper --model mlx-community/whisper-large-v3-turbo any-recording.m4a   # downloads the model, 1.6 GB (needs ffmpeg)
+```
+
+With Whisper, Ditto also learns names. When it hears "Misky" and ends up playing Mitski, it listens for Mitski from then on.
+They're in `~/.ditto/names.txt`, for you to read and change.
 
 ## What it can use
 

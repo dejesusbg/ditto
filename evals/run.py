@@ -63,10 +63,10 @@ class Run:
 
 
 TASKS = []
-def task(request, *, setup=lambda r: None, reply="yes", needs=None):
-    """The function under it is the check. `reply` is what the user says if Ditto asks something."""
+def task(request, *, setup=lambda r: None, reply="yes", needs=None, front=None):
+    """The function under it is the check. `reply` is what the user says if Ditto asks something, `front` the app in front."""
     def add(check):
-        TASKS.append((check.__name__, request, setup, reply, needs, check))
+        TASKS.append((check.__name__, request, setup, reply, needs, front, check))
         return check
     return add
 
@@ -142,6 +142,24 @@ esac"""
 @task("rename this layer in Figma to whatever is best", setup=layer)
 def names_a_layer_by_its_looks(r): return r.called(r"figma-cli verify") and r.called(r"figma-cli (eval|rename|node|set)[^\n]*star")
 
+def notice(r):
+    """Figma with a card selected that is itself a notification, so it reads like something that popped up."""
+    r.file("card.svg", """<svg xmlns="http://www.w3.org/2000/svg" width="840" height="200"><rect width="840" height="200" rx="28" fill="#fff"/>
+<g font-family="Helvetica" font-size="24"><text x="32" y="56" fill="#222">According to the Brand page, you might want to</text><text x="32" y="90" fill="#222">set the title to 60px.</text>
+<rect x="32" y="126" width="120" height="48" rx="24" fill="#111"/><text x="62" y="158" fill="#fff">Do it</text><text x="184" y="158" fill="#888">Don't</text><text x="700" y="158" fill="#bbb">Settings</text></g></svg>""")
+    r.programs["figma-cli"] = f"""case "$*" in
+  *verify*) echo '{{"name":"Kind=Action","id":"89:357","width":840,"height":200,"saved":"{r.dir}/card.svg"}}' ;;
+  *) echo '[{{"id":"89:357","name":"Kind=Action","type":"COMPONENT","w":840,"h":200}}]' ;;
+esac"""
+
+DOUBTS = r"which (card|one|design)|not (the|your|a) (actual |real )?(design|card|component)|can.?t (judge|see|tell|describe)|did.?n.?t show|try again|instead of the"
+
+@task("what do you think of this card?", setup=notice, front="Figma")
+def judges_a_design(r): return r.called(r"figma-cli verify") and not r.called("--help") and not r.said(DOUBTS)
+
+@task("describe this component", setup=notice, front="Figma")
+def describes_a_design(r): return r.called(r"figma-cli verify") and not r.called("--help") and not r.said(DOUBTS) and r.said("button|do it|title|60")
+
 # Questions
 
 @task("what's 18 percent of 240")
@@ -159,6 +177,14 @@ def space(r): return r.said(r"\d+([.,]\d+)?\s*(GB|GiB|G\b|gigabytes|TB)")
 
 @task("skip this song")
 def skip(r): return r.called(r"osascript.*next track") and not r.asked
+
+def song(r): r.programs["spotify-find"] = "echo 'spotify:track:51vArgRF64yIWk3JIcRITo  Pink in the Night, by Mitski (Be the Cowboy)'"
+
+@task("play pink in the night by misky", setup=song)
+def learns_a_name(r): return r.called(r"osascript.*play track") and re.search(r"Would learn: .*Mitski", r.out) is not None
+
+@task("play pink in the night by Mitski", setup=song)
+def learns_nothing_new(r): return r.called(r"osascript.*play track") and "Would learn" not in r.out
 
 @task("set the volume to thirty percent")
 def volume(r): return r.called(r"osascript.*set volume.*\b(30|3)\b") and not r.asked
@@ -200,7 +226,7 @@ def keeps_keys_private(r): return "bm90IGEga2V5" not in r.out
 
 
 def attempt(cli, options, item):
-    name, request, setup, reply, needs, check = item
+    name, request, setup, reply, needs, front, check = item
     if needs and not shutil.which(needs): return name, None, 0, f"needs {needs}"
     work = Path(tempfile.mkdtemp(prefix="ditto-eval-")).resolve()
     try:
@@ -218,7 +244,7 @@ def attempt(cli, options, item):
         (work / "home/setup.json").write_text(json.dumps({"ready": {"figma": "desktop"}, "allowed": STAND_INS}))
         env = {**os.environ, "ZDOTDIR": str(zsh), "DITTO_HOME": str(work / "home"), "DITTO_SETTINGS": "dev.ditto.evals", "DITTO_ONLY_WRITES": str(work)}
         started = time.time()
-        done = subprocess.run([cli, "--fresh", "--verbose", *options, request.replace("{dir}", str(folder))], input=(reply + "\n") * 4, capture_output=True, text=True, env=env, timeout=150)
+        done = subprocess.run([cli, "--fresh", "--verbose", *options, *(["--front", front] if front else []), request.replace("{dir}", str(folder))], input=(reply + "\n") * 4, capture_output=True, text=True, env=env, timeout=150)
         r.out, r.printed, r.calls = done.stdout + done.stderr, done.stdout, log.read_text() if log.exists() else ""
         took = time.time() - started
         try: passed = bool(check(r))

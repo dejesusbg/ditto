@@ -273,6 +273,9 @@ final class Jobs {
     @ObservationIgnored private var preparedFor: Locale?
     @ObservationIgnored private var format: AVAudioFormat?
     @ObservationIgnored private var listener: Listener?
+    @ObservationIgnored private let whisper = Whisper()
+    /// Whisper, for this recording.
+    @ObservationIgnored private var second: Whisper?
     @ObservationIgnored private var current: Job?
     @ObservationIgnored private let talk = Conversation()
 
@@ -462,7 +465,7 @@ final class Jobs {
         }
         // While Ditto waits for an answer, what's said is that answer.
         let asking = list.first { $0.isWaiting }
-        let listener = Listener(locale: locale, names: box.tools.map(\.name) + box.apps.map(\.name))
+        let listener = Listener(locale: locale)
         let practice = setupJob.flatMap { card in
             if case .setup = card.state { return card }
             return card.state.isOver ? card : nil
@@ -486,6 +489,8 @@ final class Jobs {
             show(.error(error.localizedDescription))
             return
         }
+        // It loads while the user talks.
+        second = settings.whisper(in: path).map { place in whisper.wake(place); return whisper }
         if asking == nil {
             // Started now, so the CLI is ready by the time the user stops talking. After the microphone,
             // so the first word isn't lost.
@@ -513,9 +518,10 @@ final class Jobs {
         current = nil
         let front = NSWorkspace.shared.frontmostApplication?.localizedName
         job.state = .processing
+        let (second, names) = (second, Names().worthHearing(in: box))
         if let asked = job.asked {
             Task { [weak self] in
-                let text = (try? await listener.finish()) ?? ""
+                let text = (try? await listener.finish(second, names: names)) ?? ""
                 if text.isEmpty {
                     job.askAgain()
                     self?.show(.error("Didn’t catch that. Try again."))
@@ -524,7 +530,7 @@ final class Jobs {
             return
         }
         job.task = Task { [weak self] in
-            let text = (try? await listener.finish()) ?? ""
+            let text = (try? await listener.finish(second, names: names)) ?? ""
             guard !text.isEmpty else {
                 job.session?.close()
                 self?.finish(job, .error("Didn’t catch that. Try again."))
@@ -551,7 +557,7 @@ final class Jobs {
         guard let session = job.session else { return }
         let provider = job.provider
         (job.report.provider, job.report.model) = (provider.name, settings.model(for: provider) ?? provider.cheapest)
-        (job.report.effort, job.report.language) = (settings.effort(for: provider) ?? Provider.lowest, settings.localeName)
+        (job.report.effort, job.report.language) = (settings.effort(for: provider) ?? Provider.lowest, settings.localeName + (settings.whisper(in: path) == nil ? "" : " with Whisper"))
         let runner = Runner(box: box, shell: Shell(path: path), talk: talk)
         let outcome = await runner.run(job.request, session: session, frontApp: front, onEvent: { [weak self] event in
             await self?.heard(event, from: job)

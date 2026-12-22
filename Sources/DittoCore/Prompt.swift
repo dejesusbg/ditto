@@ -113,6 +113,7 @@ public enum Prompt {
         - `ditto-cli model <claude|codex|agy> [model] [effort]`: which AI does the thinking. `ditto-cli model list` \
         shows them all. `ditto-cli effort <low|medium|high>` changes only how hard it thinks.
         - `ditto-cli language <like en-GB or es-CO>`: the language the user speaks to Ditto.
+        - `ditto-cli hearing <apple|whisper>`: who writes down what they say. `ditto-cli names add "<name>"`: a name to hear right from now on.
         - `ditto-cli update`: get a new version of Ditto. `ditto-cli version`: which one this is.
         - `ditto-cli key <\(TalkKey.allCases.map(\.rawValue).joined(separator: "|"))>`: the key they hold to talk.
         - `ditto-cli tools setup <name>`: sets a tool up again. `ditto-cli status`: what's chosen now.

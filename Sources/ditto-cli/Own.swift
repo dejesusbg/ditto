@@ -10,7 +10,7 @@ struct Own {
     let store = SetupStore()
     /// Run by a request, so there's nobody at this terminal.
     static let inRequest = ProcessInfo.processInfo.environment["DITTO"] != nil
-    static let words: Set = ["status", "model", "effort", "language", "key", "update", "updates", "version", "tools", "rate", "forget", "remove-data", "help"]
+    static let words: Set = ["status", "model", "effort", "language", "hearing", "names", "key", "update", "updates", "version", "tools", "rate", "forget", "remove-data", "help"]
     static let help = """
         ditto-cli "what you'd say"               do it (--plan shows the first command and runs nothing)
         ditto-cli status                         what's chosen now
@@ -18,6 +18,8 @@ struct Own {
         ditto-cli model <claude|codex|agy> [model] [effort]
         ditto-cli effort <low|medium|high|…>     how hard the model thinks
         ditto-cli language <en-GB|es-CO|…>       what you speak to Ditto
+        ditto-cli hearing <apple|whisper>        who writes down what you say
+        ditto-cli names                          names it has learned: names add|remove <name>
         ditto-cli key <\(TalkKey.allCases.map(\.rawValue).joined(separator: "|"))>
                                                  the key you hold to talk
         ditto-cli tools                          the trusted list, and what's set up
@@ -47,6 +49,15 @@ struct Own {
             guard rest.count == 1 else { throw Wrong("Usage: ditto-cli effort <low|medium|high|…>") }
             try await model([settings.provider(in: path).rawValue, rest[0]])
         case "language": try await language(rest)
+        case "hearing": try hearing(rest)
+        case "names":
+            let names = Names(), name = rest.dropFirst().joined(separator: " ")
+            switch rest.first {
+            case nil: print(names.all().isEmpty ? "None yet. Ditto adds the ones it misheard, once it knows them." : names.all().joined(separator: "\n"))
+            case "add" where names.add(name): print("Ditto listens for \(name) from now on")
+            case "remove" where names.remove(name): print("Forgot \(name)")
+            default: throw Wrong("Usage: ditto-cli names [add|remove <name>]")
+            }
         case "key":
             guard let word = rest.first else { print("Now: \(settings.talkKey.name)"); return }
             guard let key = TalkKey(rawValue: word.lowercased()) else { throw Wrong("It can be: \(TalkKey.allCases.map(\.rawValue).joined(separator: ", "))") }
@@ -83,7 +94,7 @@ struct Own {
     private func status() {
         let box = Toolbox.scan(path: path)
         print("Model: \(name(settings.provider(in: path)))")
-        print("Language: \(settings.localeName)")
+        print("Language: \(settings.localeName), written down by \(settings.whisper(in: path) == nil ? Settings.Ears.apple.name : Settings.Ears.whisper.name)")
         print("Key: \(settings.talkKey.name)")
         print("Ditto: \(Ditto.version)\(Ditto.isRelease ? settings.updates ? ", updates itself" : "" : ", built from source")")
         print("Tools: \(box.tools.count) on this Mac, \(box.installed.count) of \(box.trusted.count) trusted ones installed")
@@ -140,6 +151,20 @@ struct Own {
     static func match(_ word: String, in models: [Provider.Model]) -> Provider.Model? {
         models.first { $0.id.lowercased() == word || $0.name.lowercased() == word }
             ?? models.first { $0.id.lowercased().contains(word) || $0.name.lowercased().contains(word) }
+    }
+
+    // MARK: Hearing
+
+    private func hearing(_ args: [String]) throws {
+        let found = Whisper.find(in: path) != nil
+        guard let word = args.first else { print("Now: \(settings.whisper(in: path) == nil ? "Apple" : "Whisper")\(found ? "" : " (Whisper isn't on this Mac)")"); return }
+        guard let ears = Settings.Ears(rawValue: word.lowercased()) else { throw Wrong("It can be: apple, whisper") }
+        if ears == .whisper, !found {
+            throw Wrong("Whisper isn't on this Mac. It takes mlx-whisper (uv tool install mlx-whisper) and its model mlx-community/whisper-large-v3-turbo, 1.6 GB")
+        }
+        settings.setEars(ears)
+        settings.tell(.changed)
+        print("\(ears.name) writes down what you say now")
     }
 
     // MARK: The language
