@@ -124,4 +124,4 @@ Only the maintainer can: installed copies refuse an update that isn't signed wit
 
 1. Write what's new in `CHANGELOG.md` under `## <version>`, for the people who use Ditto. Commit.
 2. `scripts/release.sh <version>` tests, builds, signs and packs it, and publishes nothing. Try that copy.
-3. `scripts/release.sh <version> --publish` puts it on npm and GitHub. Copies that are already installed get it within a day.
+3. `scripts/release.sh <version> --publish` puts it on GitHub. Copies that are already installed get it within a day.

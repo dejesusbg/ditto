@@ -18,4 +18,4 @@ jobs:
       - name: The app, as people build it
         run: scripts/bundle.sh release && codesign --verify --strict --deep build/Ditto.app
       - name: The scripts can be read
-        run: sh -n npm/install.sh && zsh -n scripts/release.sh && zsh -n scripts/release-key.sh && python3 -m py_compile evals/run.py scripts/plan.py
+        run: sh -n install.sh && zsh -n scripts/release.sh && zsh -n scripts/release-key.sh && python3 -m py_compile evals/run.py scripts/plan.py

@@ -14,14 +14,10 @@ that one and looks.
 
 ## Install
 
-```sh
-npx ditto-voice
-```
-
-No Node? This does the same:
+Paste this in Terminal:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/dejesusbg/ditto/main/npm/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/dejesusbg/ditto/main/install.sh | sh
 ```
 
 It puts Ditto in Applications and opens it. A short setup at the bottom of your screen does the rest: you hold the key you
@@ -30,8 +26,8 @@ want to talk with, and it asks only for what's missing.
 **You need** a Mac with an Apple chip, macOS 26 or later, and a Claude or ChatGPT plan (or an API account). If you
 have neither [Claude Code](https://claude.com/claude-code) nor [Codex](https://developers.openai.com/codex/cli), the setup gets one for you.
 
-Ditto isn't notarized by Apple, because that takes a paid developer account. The two commands above work without a warning.
-A copy downloaded in a browser would be blocked, so there's no download button. To build it yourself, see [Develop](#develop).
+Ditto isn't notarized by Apple, because that takes a paid developer account. The command above works without a warning,
+but macOS blocks a copy downloaded in a browser. To build it yourself, see [Develop](#develop).
 
 It's an early version. Expect rough edges, and please [report them](#when-something-goes-wrong).
 
@@ -138,7 +134,7 @@ what it printed (shortened) and what Ditto answered.
   right after each request.
 - Say **"remove all your data"**, or run `ditto-cli remove-data`. Ditto asks first, then deletes what it keeps in `~/.ditto`
   and its settings. Your own tools and notes there go to the Trash. Permissions stay in System Settings.
-- Once in a while Ditto asks npm if there's a new version. That tells npm nothing about you beyond your internet address.
+- Once in a while Ditto asks GitHub if there's a new version. That tells GitHub nothing about you beyond your internet address.
   Turn it off under **Ditto ▸ Update Automatically** in the menu bar.
 
 How Ditto keeps a bad command from doing harm:

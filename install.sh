@@ -1,13 +1,12 @@
 #!/bin/sh
-# Puts Ditto in Applications and opens it. Two ways to run it, for the same result:
-#   npx ditto-voice
-#   curl -fsSL https://raw.githubusercontent.com/dejesusbg/ditto/main/npm/install.sh | sh
+# Puts Ditto in Applications and opens it:
+#   curl -fsSL https://raw.githubusercontent.com/dejesusbg/ditto/main/install.sh | sh
 # DITTO_APPS=<folder> installs somewhere else. DITTO_OPEN=no doesn't open it.
 set -eu
 
 main() {
   fail() { echo "✗ $1" >&2; exit 1; }
-  registry=${DITTO_REGISTRY:-https://registry.npmjs.org}
+  releases=${DITTO_RELEASES:-https://github.com/dejesusbg/ditto/releases}
   id=dev.ditto.voice
 
   [ "$(uname -s)" = Darwin ] || fail "Ditto is a Mac app."
@@ -17,20 +16,13 @@ main() {
   work=$(mktemp -d)
   trap 'rm -rf "$work"' EXIT
 
-  # npx brings the app along. Without it, get the same package from npm and check it.
-  new=
-  case "$0" in
-    */*) here=$(dirname "$(readlink -f "$0")"); if [ -d "$here/Ditto.app" ]; then new=$here/Ditto.app; fi ;;
-  esac
-  if [ -z "$new" ]; then
-    echo "Downloading Ditto…"
-    curl -fsSL "$registry/ditto-voice/latest" -o "$work/latest.json" || fail "Couldn't reach npm. Is this Mac online?"
-    curl -fsSL "$(plutil -extract dist.tarball raw -o - "$work/latest.json")" -o "$work/ditto.tgz" || fail "The download failed."
-    sum="sha512-$(openssl dgst -sha512 -binary "$work/ditto.tgz" | openssl base64 -A)"
-    [ "$sum" = "$(plutil -extract dist.integrity raw -o - "$work/latest.json")" ] || fail "The download is damaged. Try again."
-    tar -xzf "$work/ditto.tgz" -C "$work" package/Ditto.app
-    new=$work/package/Ditto.app
-  fi
+  echo "Downloading Ditto…"
+  curl -fsSL "$releases/latest/download/latest.json" -o "$work/latest.json" || fail "Couldn't get Ditto from GitHub. Is this Mac online?"
+  version=$(plutil -extract version raw -o - "$work/latest.json" 2>/dev/null) || fail "GitHub's answer can't be read. Try again."
+  curl -fsSL "$releases/download/v$version/Ditto.tgz" -o "$work/ditto.tgz" || fail "The download failed. Try again."
+  [ "$(shasum -a 256 "$work/ditto.tgz" | cut -d' ' -f1)" = "$(plutil -extract sha256 raw -o - "$work/latest.json")" ] || fail "The download is damaged. Try again."
+  tar -xzf "$work/ditto.tgz" -C "$work" Ditto.app
+  new=$work/Ditto.app
   codesign --verify --strict --deep "$new" 2>/dev/null || fail "The app is damaged. Try again."
 
   apps=${DITTO_APPS:-/Applications}
