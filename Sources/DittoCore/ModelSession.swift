@@ -40,12 +40,12 @@ public final class HeadStart: Session, @unchecked Sendable {
 
     public func ask(_ text: String, seeing pictures: [Picture]) async throws -> String {
         let (session, reply) = lock.withLock { () -> (any Session, Task<String, Error>?) in
-            defer { early = nil }
-            guard let early else { return (session, nil) }
-            if early.text == text, pictures.isEmpty { early.spare.close(); return (session, early.reply) }
-            session.close()
-            session = early.spare
-            return (session, nil)
+            defer { self.early = nil }
+            guard let begun = self.early else { return (self.session, nil) }
+            if begun.text == text, pictures.isEmpty { begun.spare.close(); return (self.session, begun.reply) }
+            self.session.close()
+            self.session = begun.spare
+            return (self.session, nil)
         }
         guard let reply else { return try await session.ask(text, seeing: pictures) }
         return try await withTaskCancellationHandler { try await reply.value } onCancel: { reply.cancel() }
