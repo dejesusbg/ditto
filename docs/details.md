@@ -14,8 +14,16 @@ Everything the [README](../README.md) leaves out: every option, how it works, wh
 - **Hold your key** and speak, then let go. It's right ⌥ unless you picked fn or right ⌘. Several requests can run at once.
 - **Tap it** to say yes when Ditto asks first, or to press the button on a card. ✕ says no, or stops what's running.
 - **Follow up** in the next ten minutes: "and tomorrow?", "no, the other one", "do it again".
+- **"Undo that"** puts the files it moved, renamed or deleted back exactly where they were, at once and without asking the
+  model. What it made goes to the Trash if you say yes. Say it again to go one request further back, for up to ten minutes.
+  Ditto works out how to take back anything else, like a setting, and can't always.
+- **"These", "this" and "here"** are the files you've selected in Finder, or the folder that's open, when Finder is in front.
+- **Everyday things need no AI**, so they happen at once: skip or go back a song, pause, play, louder, quieter, mute, what's playing,
+  and dark mode, in English or Spanish. If you taught Ditto your own way, that comes first.
 - When Ditto needs to know something ("Which Laura, Gómez or Ruiz?"), the question stays up for a minute.
-  **Hold your key and answer.** The same works on a yes-or-no question: "yes, but tomorrow".
+  **Hold your key and answer.** The same works on a yes-or-no question: "yes, but tomorrow". If you ask for something else, that gets done too, and the
+  question waits.
+- **Missed the answer?** Tap the key with nothing on screen, and the last one comes back, for ten minutes.
 - **Ask about what something looks like:** "what's in the last picture I downloaded?", "name these layers in Figma by what they
   show", "how much do I have to pay in this PDF?". It also sees a picture you copied.
 - Now and then, at most once a day, a card asks **how Ditto is doing**. Hold a key to answer, or ignore it. The answer stays on
@@ -51,7 +59,8 @@ Ditto can run these on itself, so "switch to Codex", "think harder" and "I'll sp
 
 Apple's speech recognition writes down what you say. It's fast, but it struggles with names and accents. If you have
 [MLX Whisper](https://pypi.org/project/mlx-whisper/) and its `whisper-large-v3-turbo` model on a Mac with 16 GB of memory or
-more, Ditto uses that for the final text instead. It adds about a third of a second, and up to 1.6 GB of memory until Ditto
+more, Ditto uses that for the final text instead. It adds about a third of a second, or nothing with Claude when both heard
+the same words (that takes a second Claude Code, and a second request when they didn't), and up to 1.6 GB of memory until Ditto
 hasn't been used for five minutes. Pick either one in the menu bar under **Speech Recognition**.
 
 ```sh
@@ -62,13 +71,24 @@ mlx_whisper --model mlx-community/whisper-large-v3-turbo any-recording.m4a   # d
 With Whisper, Ditto also learns names. When it hears "Misky" and ends up playing Mitski, it listens for Mitski from then on.
 They're in `~/.ditto/names.txt`, for you to read and change.
 
+### Editing videos
+
+"Put these clips together, cut the silences, add captions, and play it." Ditto joins them by the number in their name, or the oldest
+first, and writes what's said on the picture, word by word. In a screen recording, what moves stays even when nobody talks. "Make it
+vertical" turns it into 9:16. It always makes a new file, takes about a third of the video's length, and nothing leaves your Mac.
+Captions are as good as [what hears you](#how-well-it-hears-you), so Whisper helps. From a terminal:
+
+```sh
+ditto-cli video 1.mov 2.mov --cut-silence --captions --vertical --play -o new.mp4
+```
+
 ## What it can use
 
-1. **Trusted tools.** A [list anyone can add to](../CONTRIBUTING.md): Figma, CapCut, GitHub, git, yt-dlp, ffmpeg, ImageMagick,
-   Ghostscript, Spotify (songs with no sign-in, or your library with one), spicetify and WhatsApp (it types the message, you
-   press Return) so far. If a request needs one you don't have, Ditto offers to install it. Before the first use it
-   checks that the tool is ready, and shows a card for each thing only you can do, like signing in. See them under
-   **Tools** in the menu bar.
+1. **Trusted tools.** A [list anyone can add to](../CONTRIBUTING.md): Figma, CapCut, GitHub, git, yt-dlp, ffmpeg,
+   ImageMagick, Ghostscript, PDF tools, Spotify (songs with no sign-in, or your library with one), spicetify and WhatsApp
+   (it types the message, you press Return) so far. If a request needs one you don't have, Ditto offers to install it.
+   Before the first use it checks that the tool is ready, and shows a card for each thing only you can do, like signing
+   in. See them under **Tools** in the menu bar.
 2. **Your other command-line tools.** Homebrew, npm and `~/.local/bin` are found by themselves, each time you hold the key.
    Ditto asks once before it uses one that isn't on the list.
 3. **What macOS has**, and **AppleScript** for apps that support it (Notes, Reminders, Calendar, Mail, Spotify,
@@ -93,12 +113,12 @@ do, each uses its cheapest model at the lowest effort:
 
 | | Model | API price per million tokens, in / out (Dec 2026) | [Test tasks](../evals/run.py) passed (22 Dec 2026) | |
 |---|---|---|---|---|
-| Claude Code | Haiku 5.5 | $0.10 / $0.50 | 98 of 99, 3 s each | The default |
-| Codex | GPT-6 Luna | $0.10 / $0.50 | 55 of 66, 8 s or more each | Gives up, or says it’s done when it isn’t, more often |
+| Claude Code | Haiku 5.5 | $0.10 / $0.50 | 87 of 88, 4 s each | The default |
+| Codex | GPT-6 Luna | $0.10 / $0.50 | 71 of 88, 10 s each | Gives up, or says it’s done when it isn’t, more often |
 | Antigravity | Gemini Helium | $1.50 / $7.50 | not tested | See below |
 
-Those are 33 everyday tasks, run three times with Claude and twice with Codex. Ditto was improved with these same tasks, so
-expect less on your own.
+Those are 88 everyday tasks, on a MacBook Air M5, typed instead of spoken. That's one run of each; Claude got 96% over three runs
+the same day. Ditto was improved with these same tasks, so expect less on your own.
 
 ### Whose rules apply
 
@@ -114,16 +134,21 @@ rules for that, as we understood them in December 2026:
 Most requests take one or two commands. What worked is kept in `~/.ditto/worked.jsonl`, so similar
 requests get faster; edit or delete it freely. Follow-ups aren't kept there, since they mean nothing on their own.
 
+When the same words led to the same command twice, Ditto does it the third time without asking the model, in a few hundredths
+of a second. "Set the volume to 30%" also teaches it 50. That's only for looking something up, playing or skipping music, the
+volume, dark mode and opening things. Anything that sends, makes, changes or deletes something always goes to the model, and the
+rules below hold either way. If you say "no, …" right after, or ask the same question twice in a row, the model gets it again.
+
 Every request is a new session. It's told about the last five from the past ten minutes: what you said, what ran,
 what it printed (shortened) and what Ditto answered.
 
 ## Privacy and safety
 
-- Your voice stays on your Mac. The **text** of your request, the names of the apps you have open, and **what the
-  commands print** go to the model, and again with your next requests for ten minutes. That memory is never
-  written to disk, and quitting Ditto clears it.
+- Your voice stays on your Mac. The **text** of your request, the names of the apps you have open and of the files you
+  selected in Finder, and **what the commands print** go to the model, and again with your next requests for ten minutes. That memory is never
+  written to disk, and quitting Ditto clears it. It also holds the list of files a request moved, for "undo that". That list isn't sent.
 - When a request is about a picture, a PDF, a document or a design, **that file goes to the model too**, made smaller: at most
-  four at a time. Never your screen, and never a private file.
+  eight at a time. Never your screen, and never a private file.
 - To find a song on Spotify, its title and artist go to Apple's public song search and to [ListenBrainz](https://listenbrainz.org).
 - Codex and Claude Code don't save these sessions. Antigravity saves every conversation, so Ditto deletes its own
   right after each request.

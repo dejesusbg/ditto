@@ -8,7 +8,7 @@
 <p align="center"><b>Hold a key, say what you want, and it gets done.</b><br>A free app for your Mac.</p>
 
 <p align="center">
-  <img src="design/demo.gif" width="480" alt="Someone says “turn the last video I downloaded into a gif”. Ditto shows the words, then “Finding the video”, “Making the GIF” and “Made trip.gif, in Downloads”.">
+  <img src="design/demo.gif" width="480" alt="Someone says “Rename these receipts with the store and the date.” While Ditto reads them, they say “And turn on dark mode”, which is done at once. Then “Renamed 5 receipts”. They say “Wait, undo that”, and it puts the 5 files back.">
 </p>
 
 Ditto does things on your Mac for you. You ask out loud, and it works in the background while you carry on.
@@ -18,7 +18,8 @@ Ditto does things on your Mac for you. You ask out loud, and it works in the bac
 - "Turn the last video I downloaded into a GIF."
 - "Remind me tomorrow at nine to call the bank."
 - "How much do I have to pay in this PDF?"
-- "Move all my screenshots into one folder."
+- "Rename these receipts with the store and the date." And if you don't like it: "Undo that."
+- "Put these clips together, cut the silences and add captions."
 - "Play Pink in the Night by Mitski."
 - "Tell mom I'll call her tonight."
 - "Rename this layer in Figma."
@@ -70,7 +71,7 @@ To change your language or anything else, click Ditto's icon at the top of your 
 - It never looks at your screen or moves your mouse.
 - It asks before it sends, deletes or installs anything, or replaces a file.
 - It can't open your saved passwords.
-- To do what you ask, it sends your words, the names of your open apps and what it finds to Claude or ChatGPT. If you ask about
+- To do what you ask, it sends your words, the names of your open apps and of the files you selected, and what it finds to Claude or ChatGPT. If you ask about
   a picture or a document, it sends that too.
 - It can make mistakes. Read the question before you say yes.
 

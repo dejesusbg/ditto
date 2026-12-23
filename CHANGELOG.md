@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.2.0
+
+**Safety fix, so please update.** If you had said yes to a Homebrew program that Ditto has rules for (`wget`, `trash`, `rsync` or
+`curl`), those rules were skipped from then on, and it could download, delete or upload without asking. Now they always count.
+
+- **It edits videos.** "Put these clips together, cut the silences and add captions." Also "…and make it vertical". All on your Mac.
+- **"Undo that"** puts back the files it moved, renamed or deleted, at once.
+- **"These"** means the files you have selected in Finder, or the folder that's open.
+- **Faster.** Skipping a song, the volume, dark mode and a few more happen at once, without the AI. So does what you've asked twice
+  before, if it's harmless. With Whisper and Claude, Ditto starts working while Whisper still listens.
+- What you said stays on screen while it thinks, and tapping the key brings the last result back.
+- Ask for something else while a question is waiting, and the question stays.
+- Reads and splits PDFs, and looks at eight files at a time instead of four.
+- Asks less when nothing can go wrong, and never the same thing twice.
+
 ## 0.1.0
 
 The first public version.
