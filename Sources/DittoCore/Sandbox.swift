@@ -14,6 +14,8 @@ enum Private {
     ]
     /// Names that hold secrets wherever they are, like a browser's cookies or a project's `.env`.
     static let names = #"/(\.env(\.[^/]*)?|id_(rsa|dsa|ecdsa|ed25519)[^/]*|Cookies|Login Data[^/]*|Cookies\.binarycookies|cookies\.sqlite[^/]*|key[34]\.db|logins\.json|[^/]*\.(pem|p12|pfx|kdbx|keychain-db))$"#
+    /// What browsers keep for the pages the user is signed in to, and their own settings. Where they've been isn't closed.
+    static let browsing = #"/Library/(Application Support/(.+/)?((Default|Defaults|Guest Profile|Profile [^/]+|Profiles/[^/]+|com\.operasoftware\.[^/]+|Orion/[^/]+)/(Web Data|Preferences|Secure Preferences|Sessions|Current |Last |Top Sites|Visited Links|storage|formhistory|webappsstore|sessionstore|prefs\.js|user\.js|Extension)[^/]*|Local Storage|Session Storage|IndexedDB|Local Extension Settings|Sync Data|External Extensions|NativeMessagingHosts)|Containers/com\.apple\.Safari[^/]*|(WebKit|HTTPStorages)/com\.apple\.Safari[^/]*|(Safari|SafariTechnologyPreview)/(LocalStorage|Databases|LastSession|RecentlyClosed|CloudTabs)[^/]*|Preferences/com\.apple\.Safari[^/]*)(/.*)?$"#
     /// What runs by itself: a line added there outlives the request.
     static let startup = [".zshrc", ".zshenv", ".zprofile", ".zlogin", ".zlogout", ".bashrc", ".bash_profile", ".bash_login", ".profile", ".config/fish", "Library/LaunchAgents", "Library/LaunchDaemons", "Library/Services", "Library/Scripts"]
 
@@ -31,10 +33,13 @@ enum Private {
         var bare = path[...]
         if let k = bare.firstIndex(of: "="), bare.hasPrefix("-") { bare = bare[bare.index(after: k)...] }
         while let c = bare.first, "@<>".contains(c) { bare = bare.dropFirst() }
+        // `file:/Users/me/x?mode=ro`, as SQLite takes it.
+        if bare.hasPrefix("file:") { bare = ((bare.dropFirst(5).prefix { $0 != "?" }).removingPercentEncoding ?? "")[...] }
         guard bare.contains("/") || bare.hasPrefix(".") || bare.hasPrefix("id_"), !bare.contains("://"), bare.count < 1024 else { return nil }
         let full = absolute(String(bare)), low = full.lowercased()
         if inside(low, Toolbox.home.path.lowercased()) || inside(low, "\(home)/.ditto".lowercased()) { return .ditto }
         if secrets.contains(where: { inside(low, "\(home)/\($0)".lowercased()) }) { return .secret }
+        if Guard.matches(browsing, full) { return .secret }
         return Guard.matches(names, full) && !full.hasSuffix(".example") && !full.hasSuffix(".pub") ? .secret : nil
     }
 
@@ -51,6 +56,8 @@ enum Private {
 struct Sandbox: Sendable, Equatable {
     /// Private folders this command may use, because a trusted tool in it says it needs them.
     var opens: [String] = []
+    /// It starts code that `Guard` couldn't read, or that has no business with other apps. AppleScript would let it out of this sandbox.
+    var isBlind = false
 
     /// `DITTO_ONLY_WRITES` names the one folder in the user's home that commands may write to, for trying things
     /// out: a test that goes astray can't touch anyone's real files.
@@ -60,7 +67,7 @@ struct Sandbox: Sendable, Equatable {
     static func stopped(_ text: String) -> Bool {
         text.split(separator: "\n").contains { line in
             guard line.lowercased().contains("operation not permitted") else { return false }
-            return line.matches(of: /(?:~|\/)[^:'"\n]*/).contains { Private.kind(of: String($0.0).trimmingCharacters(in: .whitespaces)) != nil || Private.isStartup(String($0.0)) }
+            return line.contains("osascript") || line.matches(of: /(?:~|\/)[^:'"\n]*/).contains { Private.kind(of: String($0.0).trimmingCharacters(in: .whitespaces)) != nil || Private.isStartup(String($0.0)) }
                 || line.contains(": security")
         }
     }
@@ -70,9 +77,11 @@ struct Sandbox: Sendable, Equatable {
 
     /// nil = this command runs without one.
     init?(for command: String, trusted: [Trusted], allowed: Set<String>) {
-        let programs = Set(Commands.uses(in: command).map(\.program))
+        let found = Commands.read(command), programs = Set(found.uses.map(\.program)), guardian = Guard(trusted: trusted, allowed: allowed)
         if !programs.isEmpty, programs.subtracting(Guard.harmless).isSubset(of: Self.outside), !programs.isDisjoint(with: Self.outside) { return nil }
         opens = trusted.filter { !programs.isDisjoint(with: $0.commands) }.flatMap { $0.opens ?? [] }
+        isBlind = found.uses.contains { guardian.isUnclear($0, in: found) }
+            || !programs.isDisjoint(with: Guard.runners) && programs.isDisjoint(with: trusted.flatMap(\.commands) + allowed + ["osascript", "shortcuts"])
         // Something the user said yes to signs in its own way, and only it is there to read what it opens.
         if !programs.isDisjoint(with: allowed) { opens += Private.secrets.map { "~/" + $0 } }
     }
@@ -86,11 +95,12 @@ struct Sandbox: Sendable, Equatable {
         (version 1)
         (allow default)
         \(closed.isEmpty ? "" : "(deny file-read-data file-write* " + closed.map { "(subpath \(quoted(Self.real($0))))" }.joined(separator: " ") + ")")
-        (deny file-read-data file-write* (regex #"\(Private.names)"))
+        (deny file-read-data file-write* (regex #"\(Private.names)" #"\(Private.browsing)"))
         (deny file-write* \(Set(frozen).sorted().map { "(subpath \(quoted($0)))" }.joined(separator: " ")))
         \(Self.only.map { "(deny file-write* (subpath \(quoted(Private.absolute("~"))))) (allow file-write* (subpath \(quoted(Self.real($0)))))" } ?? "")
         \(opens.isEmpty ? #"(deny process-exec* (literal "/usr/bin/security"))"# : "")
         (allow process-exec* (with no-sandbox) (literal "/bin/ps") (literal "/usr/bin/top") (literal "/usr/bin/osascript") (literal "/usr/bin/shortcuts"))
+        \(isBlind ? #"(deny process-exec* (literal "/usr/bin/osascript") (literal "/usr/bin/shortcuts")) (deny appleevent-send)"# : "")
         """
     }
 

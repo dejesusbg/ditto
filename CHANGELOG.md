@@ -2,10 +2,17 @@
 
 ## 0.2.0
 
-**Safety fix, so please update.** If you had said yes to a Homebrew program that Ditto has rules for (`wget`, `trash`, `rsync` or
-`curl`), those rules were skipped from then on, and it could download, delete or upload without asking. Now they always count.
+**Two safety fixes, so please update.**
+
+- If your browser allows JavaScript from other apps (Chrome and Safari don't, unless you turned it on), Ditto could run code in the
+  page you had open without asking, because it skipped the quoted parts of a script. Now it never does, not even with your yes.
+- If you had said yes to a Homebrew program that Ditto has rules for (`wget`, `trash`, `rsync` or `curl`), those rules were skipped
+  from then on, and it could download, delete or upload without asking. Now they always count.
+
+What's new:
 
 - **It edits videos.** "Put these clips together, cut the silences and add captions." Also "…and make it vertical". All on your Mac.
+- **Accents arrive whole.** "Sum up my expenses by categoría" couldn't find that column, and now it does.
 - **"Undo that"** puts back the files it moved, renamed or deleted, at once.
 - **"These"** means the files you have selected in Finder, or the folder that's open.
 - **Faster.** Skipping a song, the volume, dark mode and a few more happen at once, without the AI. So does what you've asked twice

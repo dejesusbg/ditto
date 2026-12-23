@@ -25,13 +25,24 @@ public struct Shell: Sendable {
         // `*.pdf` is also `HOTEL.PDF`, as in Finder.
         var zsh = ["-f", "-o", "nocaseglob"]
         if !replaces { zsh += ["-C", "-o", "appendcreate"] }
-        zsh += ["-c", command]
+        zsh = Self.zsh(zsh, command)
         return try await start(sandbox == nil ? "/bin/zsh" : "/usr/bin/sandbox-exec", sandbox.map { ["-p", $0.profile, "/bin/zsh"] + zsh } ?? zsh, limit: limit)
     }
 
+    /// `Process` takes accented letters apart in what it hands over ("í" arrives as "i" and an accent), and then `grep categoría`
+    /// finds nothing. So a first zsh gets them spelled out in bytes, and starts the real one.
+    private static func zsh(_ options: [String], _ command: String) -> [String] {
+        guard command.utf8.contains(where: { $0 > 127 }) else { return options + ["-c", command] }
+        let bytes = command.utf8.map { b in
+            b > 127 ? "\\x" + String(b, radix: 16) : b == UInt8(ascii: "'") || b == UInt8(ascii: "\\") ? "\\" + String(UnicodeScalar(b)) : String(UnicodeScalar(b))
+        }
+        return ["-f", "-c", "exec /bin/zsh \(options.joined(separator: " ")) -c $'\(bytes.joined())'"]
+    }
+
+
     /// Ditto's own commands and the ones in a tool's setup: as they are.
     public func run(_ command: String, limit: Int = 6000) async throws -> Output {
-        try await start("/bin/zsh", ["-f", "-c", command], limit: limit)
+        try await start("/bin/zsh", Self.zsh(["-f"], command), limit: limit)
     }
 
     private func start(_ program: String, _ arguments: [String], limit: Int) async throws -> Output {

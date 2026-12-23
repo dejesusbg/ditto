@@ -13,7 +13,7 @@
   "install": {
     "brew": "yt-dlp"
   },
-  "refuse": ["--exec", "--cookies-from-browser", "--cookies", "--config-locations", "--config-location", "--netrc", "--netrc-cmd", "-n", "--downloader", "--external-downloader", "--plugin-dirs", "--enable-file-urls", "--ap-password", "-p", "--ffmpeg-location", "--use-postprocessor"],
+  "refuse": ["*--exe", "*--cookies", "*--conf", "*--netr", "-n", "*--downloade", "*--exte", "*--plug", "*--ena", "*--ap-p", "-p", "*--ff", "*--use-p"],
   "question": "Write over a file?",
   "asks": [
     "--force-overwrites",

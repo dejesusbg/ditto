@@ -15,6 +15,10 @@ enum Commands {
         var input: String?
         /// Another program's output goes into it.
         var isPiped = false
+        /// `xargs` or `find` puts something into its arguments.
+        var isFed = false
+        /// One of its words turns into names of files, or into more words: `*` and `{a,b}`.
+        var isOpen = false
     }
 
     /// `> file`
@@ -47,10 +51,15 @@ enum Commands {
     /// Words that start something else, and which of their flags take a value: the program comes after them.
     private static let before: [String: Set<String>] = [
         "if": [], "then": [], "elif": [], "else": [], "while": [], "until": [], "do": [], "!": [], "{": [], "}": [], "done": [], "fi": [], "esac": [],
-        "time": [], "nohup": [], "command": [], "builtin": [], "noglob": [], "nocorrect": [], "-": [], "exec": ["-a"], "env": ["-u", "-P", "-C"],
+        "time": [], "nohup": [], "command": [], "builtin": [], "coproc": [], "repeat": [], "arch": ["-arch", "-d", "-e"], "noglob": [], "nocorrect": [], "-": [], "exec": ["-a"], "env": ["-u", "-P", "-C"],
         "xargs": ["-I", "-J", "-L", "-n", "-P", "-R", "-S", "-s", "-E", "-d"], "nice": ["-n"], "caffeinate": ["-t", "-w"],
         "timeout": ["-s", "-k"], "gtimeout": ["-s", "-k"], "npx": ["-p", "--package"], "bunx": [], "stdbuf": ["-i", "-o", "-e"],
     ]
+    /// macOS finds `OSASCRIPT` too, so these are known by any spelling.
+    private static func name(_ word: String) -> String {
+        let name = (word as NSString).lastPathComponent, low = name.lowercased()
+        return shells.contains(low) || ["osascript", "osacompile", "defaults", "security", "sudo", "screencapture"].contains(low) ? low : name
+    }
     static let shells: Set<String> = ["sh", "zsh", "bash", "dash", "ksh", "fish", "csh", "tcsh"]
     /// They download a package and run it.
     static let fetchers: Set<String> = ["npx", "bunx"]
@@ -68,13 +77,14 @@ enum Commands {
 
         // The simple command being read.
         private var words: [String] = []
-        private var word = "", inWord = false, quoted = false
+        private var word = "", inWord = false, quoted = false, isOpen = false
         private var input: String?
         private var isPiped = false
         private var heredocs: [(end: String, tabs: Bool, literal: Bool)] = []
 
         init(_ command: String, depth: Int, values: [String: String] = [:], functions: Set<String> = []) {
-            (text, self.depth, self.values, self.functions) = (Array(command), depth, values, functions)
+            // One by one, as the shell reads them: an accent after a quote doesn't make it another letter.
+            (text, self.depth, self.values, self.functions) = (command.unicodeScalars.map(Character.init), depth, values, functions)
         }
 
         private func at(_ k: Int) -> Character? { text.indices.contains(k) ? text[k] : nil }
@@ -84,10 +94,36 @@ enum Commands {
             guard depth < 6 else { found.uses.append(Use(program: String(unknown), arguments: [])); return }
             var inner = Reader(body, depth: depth + 1, values: values, functions: functions)
             inner.list()
-            found.uses += inner.found.uses
-            found.writes += inner.found.writes
-            found.reads += inner.found.reads
-            found.assigned += inner.found.assigned
+            add(inner.found)
+        }
+
+        private mutating func add(_ more: Found) {
+            found.uses += more.uses
+            found.writes += more.writes
+            found.reads += more.reads
+            found.assigned += more.assigned
+        }
+
+        /// Text in which only `$`, backticks and a backslash before one of them mean something, like a heredoc's. What's inside
+        /// them runs, and its result is unknown.
+        @discardableResult
+        private mutating func filled(_ body: String) -> String {
+            var inner = Reader(body, depth: depth + 1, values: values, functions: functions)
+            inner.quoted = true
+            while let c = inner.at(inner.i) {
+                switch c {
+                case "\\":
+                    guard let e = inner.at(inner.i + 1), ["$", "`", "\\", "\n"].contains(e) else { inner.word.append(c); break }
+                    if e != "\n" { inner.word.append(e) }
+                    inner.i += 1
+                case "$": inner.word += inner.dollar()
+                case "`": inner.backtick()
+                default: inner.word.append(c)
+                }
+                inner.i += 1
+            }
+            add(inner.found)
+            return inner.word
         }
 
         /// The text up to the bracket that closes the one before `open`, and where that is.
@@ -129,7 +165,7 @@ enum Commands {
             if next == "(" {
                 if at(i + 2) == "(" {  // arithmetic: a number
                     let (body, end) = inside(i + 2)
-                    if body.contains("$(") || body.contains("`") { nested(body.replacingOccurrences(of: "(", with: " (")) }
+                    filled(body)
                     i = end
                     return "0"
                 }
@@ -142,7 +178,7 @@ enum Commands {
                 let (body, end) = inside(i + 2, "{", "}")
                 i = end
                 if body.wholeMatch(of: /[A-Za-z_][A-Za-z0-9_]*/) != nil { return value(body) }
-                if body.contains("$(") || body.contains("`") { nested(": \"" + body.replacingOccurrences(of: "\"", with: "") + "\"") }
+                filled(body)
                 return String(unknown)
             }
             if next == "'", !quoted {  // $'…'
@@ -224,7 +260,10 @@ enum Commands {
                 word.append(unknown)
                 i = end
             case " ", "\t", "\n", ";", "|", "&", "(", ")", "<", ">": return false
-            default: word.append(c); inWord = true
+            default:
+                word.append(c)
+                inWord = true
+                if "*?[{".contains(c) { isOpen = true }
             }
             i += 1
             return true
@@ -250,7 +289,7 @@ enum Commands {
             let first = found.uses.count
             if !words.isEmpty || input != nil || !heredocs.isEmpty { start(words[...], input: input, isPiped: isPiped) }
             for h in heredocs { waiting.append((found.uses.count > first ? first : nil, h.end, h.tabs, h.literal)) }
-            (words, input, heredocs, isPiped) = ([], nil, [], intoPipe)
+            (words, input, heredocs, isPiped, isOpen) = ([], nil, [], intoPipe, false)
         }
 
         /// The text of the heredocs announced on the line that just ended.
@@ -265,15 +304,7 @@ enum Commands {
                     if line == h.end { break }
                     lines.append(line)
                 }
-                var body = lines.joined(separator: "\n")
-                if !h.literal, body.contains("$") || body.contains("`") {
-                    // Like text in double quotes: what's inside runs, and its result is unknown.
-                    var inner = Reader("\"" + body.replacingOccurrences(of: "\"", with: "\\\"") + "\"", depth: depth + 1, values: values, functions: functions)
-                    _ = inner.piece()
-                    found.uses += inner.found.uses
-                    found.writes += inner.found.writes
-                    body = inner.word
-                }
+                let text = lines.joined(separator: "\n"), body = h.literal ? text : filled(text)
                 guard let use = h.use else { continue }
                 found.uses[use].input = (found.uses[use].input ?? "") + body
                 // `sh <<'X'`: the text is a command too.
@@ -301,7 +332,7 @@ enum Commands {
                     }
                     if c == "(", at(i + 1) == "(" {
                         let (body, end) = inside(i + 1)
-                        if body.contains("$(") || body.contains("`") { nested(": \"" + body.replacingOccurrences(of: "\"", with: "") + "\"") }
+                        filled(body)
                         words.append("[[")
                         i = end + 1
                         continue
@@ -385,8 +416,8 @@ enum Commands {
         }
 
         /// The program a list of words starts, past assignments and words like `xargs`.
-        private mutating func start(_ all: ArraySlice<String>, input: String?, isPiped: Bool) {
-            var rest = all, wrapped = false, alone: [(String, String)] = []
+        private mutating func start(_ all: ArraySlice<String>, input: String?, isPiped: Bool, isFed: Bool = false) {
+            var rest = all, wrapped = false, isFed = isFed, alone: [(String, String)] = []
             while let first = rest.first {
                 if let match = first.wholeMatch(of: /([A-Za-z_][A-Za-z0-9_]*)\+?=([\s\S]*)/) {
                     found.assigned.append(String(match.1))
@@ -394,24 +425,26 @@ enum Commands {
                     rest = rest.dropFirst()
                 } else if let valued = before[(first as NSString).lastPathComponent] {
                     wrapped = true
+                    if (first as NSString).lastPathComponent == "xargs" { isFed = true }
                     let name = (first as NSString).lastPathComponent
                     rest = rest.dropFirst()
                     if Commands.fetchers.contains(name) { found.uses.append(Use(program: name, arguments: Array(rest))) }
                     // `env -S 'rm x'` is a command in one word.
                     if name == "env", let s = rest.firstIndex(where: { $0.hasPrefix("-S") }) { nested(rest[s...].joined(separator: " ").replacingOccurrences(of: "-S", with: "", options: .anchored)); return }
-                    while let flag = rest.first, flag.count > 1 && flag.hasPrefix("-") || ["timeout", "gtimeout"].contains(name) && flag.first?.isNumber == true {
+                    while let flag = rest.first, flag.count > 1 && flag.hasPrefix("-") || ["timeout", "gtimeout", "repeat"].contains(name) && flag.first?.isNumber == true {
                         rest = rest.dropFirst()
                         if valued.contains(flag) { rest = rest.dropFirst() }
                     }
                 } else { break }
             }
-            guard let first = rest.first else {
+            // `=ls` is where `ls` is.
+            guard let first = rest.first.map({ $0.count > 1 && $0.hasPrefix("=") ? String($0.dropFirst()) : $0 }) else {
                 // `f=~/a.txt` on its own: later words may use it.
                 if !wrapped { for (name, value) in alone { values[name] = value.contains(unknown) ? nil : value } }
-                if wrapped, all.first == "env" { found.uses.append(Use(program: "env", arguments: [])) }
+                if wrapped, let alone = all.first, ["env", "arch"].contains(alone) { found.uses.append(Use(program: alone, arguments: [])) }
                 return
             }
-            let program = (first as NSString).lastPathComponent, arguments = Array(rest.dropFirst())
+            let program = Commands.name(first), arguments = Array(rest.dropFirst())
             // `while IFS= read -r line`: it only counts for that one `read`.
             if program == "read", alone.last?.0 == "IFS" { found.assigned.removeLast() }
             if program == "for" || program == "select" || program == "read", let name = arguments.first(where: { !$0.hasPrefix("-") }) { values[name] = nil }
@@ -422,16 +455,16 @@ enum Commands {
                 } }
             }
             if functions.contains(program) { return }
-            found.uses.append(Use(program: program, arguments: arguments, file: first.contains("/") ? first : nil, input: input, isPiped: isPiped))
+            found.uses.append(Use(program: program, arguments: arguments, file: first.contains("/") ? first : nil, input: input, isPiped: isPiped, isFed: isFed, isOpen: isOpen))
 
             if shells.contains(program), let flag = arguments.firstIndex(where: { $0.hasPrefix("-") && !$0.hasPrefix("--") && $0.hasSuffix("c") }),
                arguments.indices.contains(flag + 1), !arguments[flag + 1].contains(unknown) { nested(arguments[flag + 1]) }
             if shells.contains(program), let input, !input.contains(unknown) { nested(input) }
             if program == "eval", !arguments.contains(where: { $0.contains(unknown) }) { nested(arguments.joined(separator: " ")) }
             // `find … -exec tool {} \;`
-            if program == "find" {
-                for k in arguments.indices where ["-exec", "-execdir", "-ok", "-okdir"].contains(arguments[k]) {
-                    start(arguments[(k + 1)...].prefix { $0 != ";" && $0 != "+" }, input: nil, isPiped: false)
+            if program == "find" || program == "fd" {
+                for k in arguments.indices where (program == "fd" ? ["-x", "-X", "--exec", "--exec-batch"] : ["-exec", "-execdir", "-ok", "-okdir"]).contains(arguments[k]) {
+                    start(arguments[(k + 1)...].prefix { $0 != ";" && $0 != "+" }, input: nil, isPiped: false, isFed: true)
                 }
             }
             // A tool started by its file: `node …/node_modules/figma-ds-cli/src/index.js connect`.

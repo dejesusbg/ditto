@@ -30,14 +30,20 @@ public struct Guard: Sendable {
     public func check(_ command: String) -> Verdict {
         let found = Commands.read(command)
         var verdicts = [text(command)]
-        verdicts += found.uses.map { program($0, in: found) }
+        verdicts += found.uses.map { use in
+            let verdict = program(use, in: found)
+            guard verdict != .ok, use.program != "osascript", !trusted.contains(where: { $0.commands.contains(use.program) }) else { return verdict }
+            // A question wouldn't help: nobody can judge a program in one line.
+            let words = (use.arguments + [use.input ?? ""]).joined(separator: "\n")
+            return Self.matches(Self.doors, words) ? .refuse(Self.page) : Self.matches(Self.scripts, words) ? .refuse(Self.unreadable) : verdict
+        }
         // The shell itself keeps `>` from writing over a file. One inside `sh -c` doesn't.
         let isNested = found.uses.contains { Commands.shells.contains($0.program) }
         verdicts += found.writes.map { $0.over || !isNested ? write($0.file, over: $0.over) : exists($0.file, ">") }
         verdicts += found.reads.map { secret($0) }
         verdicts += found.assigned.map { name in
             // They change which program really runs.
-            name.wholeMatch(of: /PATH|path|fpath|FPATH|IFS|ENV|BASH_ENV|ZDOTDIR|HOME|SHELL|EDITOR|VISUAL|PAGER|BROWSER|(DYLD_|LD_|GIT_|PYTHON|PERL|RUBY|NODE_|NPM_|HOMEBREW_|npm_).*/) != nil
+            name.wholeMatch(of: /PATH|path|fpath|FPATH|IFS|ENV|BASH_ENV|ZDOTDIR|HOME|SHELL|EDITOR|VISUAL|\w*PAGER|BROWSER|(DYLD_|LD_|GIT_|PYTHON|PERL|RUBY|NODE_|NPM_|HOMEBREW_|npm_).*/) != nil
                 ? .confirm("Change how programs run? | Sets \(name)") : name.hasPrefix("DITTO") ? .refuse(Self.own) : .ok
         }
         verdicts.append(leak(found))
@@ -47,6 +53,13 @@ public struct Guard: Sendable {
 
     private static let own = "Only the user changes what Ditto may use"
     private static let hands = "Ditto never types or clicks for the user"
+    /// Not with a yes either: nobody can judge code in a one-line question, and a page is signed in as the user.
+    static let page = "Ditto doesn't run code in a web page, or change how the browser starts. Do it another way, or answer CANT"
+    private static let unreadable = "Ditto only runs a script it can read. Write it out in a heredoc: no script inside another, and no part that's only known once it runs. Get that part first, with RUN"
+    /// What lets other programs run code in the user's browser: how it's started, and its own settings.
+    private static let doors = #"(^|[\s'"])--?(remote-debugging|remote-allow-origins|load-extension|disable-extensions-except|user-data-dir|disable-web-security|disable-site-isolation|marionette|start-debugger-server|\w+-cmd-prefix|\w+-launcher|browser-subprocess-path)|(^|\n)(--app=)?(javascript:|vbscript:|data:text)|JavaScriptFromAppleEvents|allow_javascript_apple_events|AllowRemoteAutomation|ExtensionInstall|ExtensionSettings|:92\d\d/(json|devtools)|/devtools/(page|browser)/"#
+    /// A script for other apps, started by some other program.
+    private static let scripts = #"\b(osascript|osacompile)['"]?[\s,]+['"]?[-/<~]|NSAppleScript|OSAKit|ScriptingBridge|doJavaScript|\btell\s+app[\s\S]*\bjavascript\b"#
 
     // MARK: The text itself
 
@@ -136,13 +149,14 @@ public struct Guard: Sendable {
     /// Started by Ditto's own rules, or asked about once and for all when they're new to it.
     private func program(_ use: Commands.Use, in found: Commands.Found) -> Verdict {
         let args = use.arguments, name = use.program
-        if name.contains(Commands.unknown) { return .confirm("Run something Ditto can’t check?") }
+        if name.contains(Commands.unknown) { return unclear("Run something Ditto can’t check?", use) }
         let flags = args.filter { $0.hasPrefix("-") }, plain = args.filter { !$0.hasPrefix("-") }
         func has(_ short: Character, _ long: String...) -> Bool {
             flags.contains { f in long.contains { f == $0 || f.hasPrefix($0 + "=") } || (!f.hasPrefix("--") && f.dropFirst().contains(short)) }
         }
         // Names of files count for every program: `python3 x.py ~/.ssh/id_ed25519`.
         for a in args { if case .refuse(let why) = secret(a), !opens(use.program, a) { return .refuse(why) } }
+        if args.contains(where: { $0.hasPrefix("--cookies-from") }) { return .refuse("Ditto doesn't read passwords, keys or sign-ins") }
 
         if let tool = trusted.first(where: { $0.commands.contains(name) }) {
             if tool.refuses(args) { return .refuse("Ditto doesn't let you use `\(([name] + args.prefix(2)).joined(separator: " "))`") }
@@ -152,7 +166,7 @@ public struct Guard: Sendable {
         }
         // A program that was just made, downloaded, or sits in the user's folders.
         if let file = use.file, !["/usr/bin/", "/bin/", "/usr/sbin/", "/sbin/", "/opt/homebrew/bin/", "/usr/local/bin/", "/opt/homebrew/opt/", "/usr/libexec/"].contains(where: file.hasPrefix) {
-            return .confirm("Run \(Self.short(file))? | A program Ditto doesn’t know")
+            return unclear("Run \(Self.short(file))? | A program Ditto doesn’t know", use)
         }
 
         switch name {
@@ -173,23 +187,27 @@ public struct Guard: Sendable {
             if has("i", "--in-place") { return .confirm("Change \(plain.count > 2 ? "\(plain.count - 1) files" : Self.short(plain.last ?? ""))? | Edits the original") }
             return plain.contains { Self.matches(#"(^|[;{}/\n0-9$])\s*[wW]\s+\S|/[gp0-9]*e\s*($|;)|(^|[;\n])\s*e\s"#, $0) } ? .confirm("Run a small program? | sed that writes files") : .ok
         case "awk", "gawk", "mawk", "nawk":
-            if has("f") || has("i") { return .confirm("Run a small program? | awk, from a file") }
-            return plain.first.map { Self.matches(#"system\s*\(|getline|\|\s*"|"\s*\||>\s*["$A-Za-z(]"#, Self.withoutComparisons($0)) } == true ? .confirm("Run a small program? | awk that runs or writes something") : .ok
-        case "python3", "python", "node", "ruby", "perl", "bun", "deno", "php", "swift", "lua", "osacompile": return code(use)
-        case "osascript": return script(use)
+            if has("f") || has("i") { return unclear("Run a small program? | awk, from a file", use) }
+            return plain.first.map { Self.matches(#"system\s*\(|getline|\|\s*"|"\s*\||\bprintf?\b[^;}\n]*[^|;}\n]\|(?!\|)|>\s*["$A-Za-z(]"#, Self.withoutComparisons($0)) } == true ? unclear("Run a small program? | awk that runs or writes something", use) : .ok
+        case "python3", "python", "node", "ruby", "perl", "bun", "deno", "php", "swift", "lua": return code(use)
+        case "osascript": return script(use, in: found)
+        case "osacompile":
+            if case .refuse(let why) = script(use, in: found) { return .refuse(why) }
+            return .confirm("Make a script? | It can run by itself")
+        case "safaridriver", "chromedriver", "geckodriver", "msedgedriver": return .refuse(Self.page)
         case "tell": return .fix("that's AppleScript, which zsh can't run. Give it to osascript, in a heredoc")
         case "sh", "zsh", "bash", "dash", "ksh", "fish", "csh", "tcsh":
             if args.contains("--version") || flags.contains("-n") { return .ok }
             // What's inside `-c '…'` or a heredoc has been read already.
-            if let c = flags.first(where: { !$0.hasPrefix("--") && $0.hasSuffix("c") }), let k = args.firstIndex(of: c), args.indices.contains(k + 1), !args[k + 1].contains(Commands.unknown) { return .ok }
+            if let c = flags.first(where: { !$0.hasPrefix("--") && $0.hasSuffix("c") }), let k = args.firstIndex(of: c), args.indices.contains(k + 1), !args[k + 1].contains(Commands.unknown), !args[k + 1].hasPrefix("-"), !args[k + 1].hasPrefix("+") { return .ok }
             if let input = use.input, plain.isEmpty, !input.contains(Commands.unknown) { return .ok }
-            return .confirm("Run a script? | \(plain.first.map(Self.short) ?? "Written by another program")")
+            return unclear("Run a script? | \(plain.first.map(Self.short) ?? "Written by another program")", use)
         case "eval", "source", ".":
-            return name == "eval" && !args.contains { $0.contains(Commands.unknown) } ? .ok : .confirm("Run a script? | \(plain.first.map(Self.short) ?? "Written by another program")")
+            return name == "eval" && !args.contains { $0.contains(Commands.unknown) } ? .ok : unclear("Run a script? | \(plain.first.map(Self.short) ?? "Written by another program")", use)
         case "env", "printenv": return .fix("the environment can hold passwords. Print only the variable you need")
         case "open": return open(args, plain)
         case "curl", "wget": return download(use, flags, plain)
-        case "defaults": return defaults(args)
+        case "defaults": return defaults(use)
         case "plutil": return args.first.map { ["-p", "-lint", "-extract", "-convert", "-type", "-help"].contains($0) } == true && (args.contains("-o") || ["-p", "-lint", "-type"].contains(args[0])) ? .ok : .confirm("Change \(Self.short(plain.last ?? "a file"))?")
         case "networksetup", "pmset", "scutil", "sysctl", "tmutil", "mdutil", "dscacheutil", "softwareupdate", "diskutil", "caffeinate", "ifconfig", "ipconfig", "systemsetup", "profiles", "nvram":
             return system(name, args)
@@ -225,11 +243,32 @@ public struct Guard: Sendable {
         case "chmod", "chown", "chflags": return .confirm("Change who can use \(plain.dropFirst().first.map(Self.short) ?? "a file")?")
         case "launchctl", "crontab", "at", "batch": return ["list", "print", "-l"].contains(args.first ?? "") ? .ok : .confirm("Change what runs by itself?")
         case "ditto-cli": return .ok
+        // These can start any other program.
+        case "fd" where args.contains { Self.matches("^(-[a-zA-Z]*[xX]|--exec)", $0) }, "rg" where args.contains { Self.matches("^--pre(=|$)", $0) }, "man" where args.contains { Self.matches("^(-[a-zA-Z]*[PHC]|--(html|pager|config))", $0) }:
+            return unclear("Run something Ditto can’t check? | From \(name)", use)
         case _ where Self.harmless.contains(name): return .ok
         // After the rules above: a yes to Homebrew's `wget` or `trash` isn't one to what they send or delete.
-        case _ where allowed.contains(name): return Self.risky(args).map { .confirm("Let \(name) \($0)?") } ?? outside(args)
-        default: return .confirm("Run \(name)? | Ditto doesn’t know if it’s safe")
+        case _ where allowed.contains(name): return Self.matches(#"\b(document|window|localStorage|location)\s*[.\[]"#, args.joined(separator: " ")) ? .refuse(Self.page) : Self.risky(args).map { .confirm("Let \(name) \($0)?") } ?? outside(args)
+        default: return unclear(Self.unlisted(name), use)
         }
+    }
+
+    private static func unlisted(_ name: String) -> String { "Run \(name)? | Ditto doesn’t know if it’s safe" }
+
+    /// Asks about something that can't be read here, unless it plainly starts a script for other apps.
+    private func unclear(_ question: String, _ use: Commands.Use) -> Verdict {
+        Self.matches("osascript|osacompile|appscript", (use.arguments + [use.input ?? ""]).joined(separator: "\n")) ? .refuse(Self.unreadable) : .confirm(question)
+    }
+
+    /// They run code in another language, or start whatever their options say.
+    static let runners = Commands.shells.union(["eval", "source", ".", "awk", "gawk", "mawk", "nawk", "python3", "python", "node", "ruby", "perl", "bun", "deno", "php", "lua", "fd", "rg", "man"])
+
+    /// Whether this starts code that nobody could read here. `Sandbox` keeps it away from other apps.
+    func isUnclear(_ use: Commands.Use, in found: Commands.Found) -> Bool {
+        if use.isFed || use.isOpen, Self.runners.contains(use.program) { return true }
+        let verdict = program(use, in: found)
+        guard verdict != .ok, !allowed.contains(use.program) else { return false }
+        return Self.runners.contains(use.program) || use.program.contains(Commands.unknown) || verdict == .confirm(Self.unlisted(use.program)) || verdict == .confirm("Run \(Self.short(use.file ?? ""))? | A program Ditto doesn’t know")
     }
 
     /// A trusted tool may name the private folder its entry declares: `ssh` keys for git.
@@ -284,19 +323,22 @@ public struct Guard: Sendable {
 
     private func open(_ args: [String], _ plain: [String]) -> Verdict {
         for a in plain {
-            if let scheme = a.firstMatch(of: /^([A-Za-z][A-Za-z0-9+.-]*):/).map({ $0.1.lowercased() }) {
+            // Browsers skip spaces and the like in front of an address, and in its first part.
+            let address = String(String.UnicodeScalarView(a.unicodeScalars.filter { $0.value > 32 }))
+            if let scheme = address.firstMatch(of: /^(?:(?i:url|feed|view-source):)*([A-Za-z][A-Za-z0-9+.-]*):/).map({ $0.1.lowercased() }) {
                 switch scheme {
                 case "tel", "facetime", "facetime-audio", "telprompt": return .confirm("Call \(a.drop { $0 != ":" }.drop { ":/".contains($0) })?")
                 case "shortcuts": return .confirm("Run one of your shortcuts?")
                 case "ssh", "telnet", "ftp", "smb", "afp", "vnc": return .confirm("Connect to another computer? | \(Self.site(a))")
                 case "file": return .fix("open the file by its path")
-                case "javascript", "data", "vbscript", "applescript": return .refuse("Ditto doesn't open code as a page")
+                case "javascript", "data", "vbscript", "applescript": return .refuse(Self.page)
                 default: break
                 }
             } else {
                 let kind = (a as NSString).pathExtension.lowercased()
                 if ["command", "tool", "sh", "zsh", "bash", "py", "rb", "pl", "terminal", "pkg", "mpkg", "workflow", "action", "scpt", "applescript", "jar", "mobileconfig", "shortcut", "prefpane", "webloc", "inetloc", "fileloc"].contains(kind)
                     || kind == "app" && !["/Applications/", "/System/", "~/Applications/"].contains(where: a.hasPrefix) && a.contains("/") {
+                    if let text = try? String(contentsOfFile: Private.absolute(a), encoding: .utf8), Self.matches(Self.scripts + "|" + Self.doors + "|javascript:", text) { return .refuse(Self.page) }
                     return .confirm("Open \(Self.short(a))? | It can run by itself")
                 }
             }
@@ -306,6 +348,7 @@ public struct Guard: Sendable {
 
     private func download(_ use: Commands.Use, _ flags: [String], _ plain: [String]) -> Verdict {
         let args = use.arguments, isCurl = use.program == "curl"
+        if plain.contains(where: { Self.matches(Self.doors, $0) }) { return .refuse(Self.page) }
         let site = plain.first { $0.contains("://") }.map(Self.site) ?? "a website"
         let send = Verdict.confirm("Send data to \(site)?"), signIn = Verdict.confirm("Sign in to \(site)?")
         let isGet = args.contains { $0 == "--get" || isCurl && $0.wholeMatch(of: /-[a-zA-Z]*G[a-zA-Z]*/) != nil }
@@ -361,19 +404,24 @@ public struct Guard: Sendable {
 
     private static let spelledOut = Verdict.fix("part of what's sent is only known once it runs. Get the value first with RUN, then write it out in full")
 
-    private func defaults(_ args: [String]) -> Verdict {
-        var rest = args[...]
+    private func defaults(_ use: Commands.Use) -> Verdict {
+        var rest = use.arguments[...]
         while let f = rest.first, f == "-currentHost" || f == "-host" { rest = rest.dropFirst(f == "-host" ? 2 : 1) }
         switch rest.first ?? "" {
         case "read", "read-type", "domains", "find", "help": return .ok
         case "write":
-            let domain = rest.dropFirst().first ?? ""
+            let domain = rest.dropFirst().first ?? "", key = rest.dropFirst(2).first ?? ""
+            if rest.contains(where: { Self.matches(Self.doors + "|javascript", $0) }) { return .refuse(Self.page) }
+            if use.isOpen || key.contains(Commands.unknown) { return .refuse(Self.unseen) }
             let fine: Set = ["com.apple.dock", "com.apple.finder", "com.apple.screencapture", "NSGlobalDomain", "-g", "-globalDomain", "com.apple.menuextra.clock", "com.apple.controlcenter", "com.apple.spaces",
                              "com.apple.WindowManager", "com.apple.TextEdit", "com.apple.AppleMultitouchTrackpad", "com.apple.driver.AppleBluetoothMultitouch.trackpad", "com.apple.HIToolbox", "com.apple.universalaccess"]
             return fine.contains(domain) ? .ok : .confirm("Change a setting? | In \(domain)")
+        case "import": return .refuse(Self.unseen)
         default: return .confirm("Delete a setting?")
         }
     }
+
+    private static let unseen = "Ditto only changes a setting it can read. Write its name out in full, and change one at a time"
 
     private func system(_ name: String, _ args: [String]) -> Verdict {
         let first = args.first ?? ""
@@ -418,29 +466,83 @@ public struct Guard: Sendable {
     // MARK: Code
 
     /// AppleScript and JavaScript for Automation. Dictated words are left out: "send the form" in a note sends nothing.
-    private func script(_ use: Commands.Use) -> Verdict {
-        var code = use.input ?? "", isFile = false, k = 0
-        let args = use.arguments
-        while k < args.count {
-            if args[k] == "-e" { code += "\n" + (args.indices.contains(k + 1) ? args[k + 1] : ""); k += 2; continue }
-            if args[k] == "-l" || args[k] == "-s" { k += 2; continue }
-            if !args[k].hasPrefix("-"), code.isEmpty { isFile = true }
-            k += 1
+    private func script(_ use: Commands.Use, in found: Commands.Found) -> Verdict {
+        var code = "", language = "", isWritten = false, rest = use.arguments[...]
+        if use.isFed { return .refuse(Self.unreadable) }
+        // `-e'…'`, `-se '…'`: each option as the program itself reads it.
+        options: while let a = rest.first, a.hasPrefix("-"), a.count > 1 {
+            rest = rest.dropFirst()
+            var letters = a.dropFirst()
+            while let c = letters.popFirst() {
+                if c == "-" { break options }
+                guard (use.program == "osascript" ? "els" : "eloatrc").contains(c) else { continue }
+                let value = letters.isEmpty ? rest.popFirst() ?? "" : String(letters)
+                if c == "e" { (code, isWritten) = (code + "\n" + value, true) }
+                if c == "l" { language = value.lowercased() }
+                break
+            }
         }
-        if isFile { return .confirm("Run a script? | \(Self.short(args.last ?? ""))") }
-        if code.isEmpty { return use.isPiped ? .confirm("Run a script? | Written by another program") : .ok }
-        let bare = code.replacing(/"(?:[^"\\]|\\.)*"/, with: "\"\"").replacing(/'(?:[^'\\\n]|\\.)*'/, with: "''")
+        if use.isOpen, code.contains(where: "*?[{".contains) { return .refuse(Self.unreadable) }
+        code += "\n" + (use.input ?? "")
+        guard ["", "applescript", "javascript"].contains(language) else { return .refuse(Self.unreadable) }
+        if !isWritten, let file = rest.first, file != "-", file != "/dev/stdin" {
+            // On its own, or the rest of the command could still change what's in it.
+            guard found.uses.count == 1, found.writes.isEmpty, let data = FileManager.default.contents(atPath: Private.absolute(file)), data.count < 200_000 else { return .refuse(Self.unreadable) }
+            // A compiled one still has its texts in it, and the codes of what it uses.
+            let text = String(decoding: data.filter { $0 > 0 }, as: UTF8.self), isJavaScript = language == "javascript" || Self.matches(#"JsOsa|-l\s*JavaScript|\bApplication\s*\("#, text)
+            let isPage = text.hasPrefix("Fasd") ? Self.matches("CrSuExJa|sfridojs|javascript", text) : steps(text, isJavaScript) == .refuse(Self.page)
+            return isPage ? .refuse(Self.page) : .confirm("Run a script? | \(Self.short(file))")
+        }
+        guard isWritten || use.input != nil && found.reads.isEmpty, !code.contains(Commands.unknown) else { return .refuse(Self.unreadable) }
+        return steps(code, language == "javascript")
+    }
+
+    private func steps(_ source: String, _ isJavaScript: Bool) -> Verdict {
+        let script = isJavaScript ? Script(javaScript: source) : Script(appleScript: source), bare = script.code
+        // Also Script Editor's and Automator's `execute`: what those run isn't in sight here.
+        if Self.matches(isJavaScript ? #"\.(execute|doJavaScript)\b"# : #"\bjavascript\b|\bexecute\b|«event (CrSuExJa|sfridojs)"#, bare) { return .refuse(Self.page) }
         if Self.matches(#"\bkeystroke\b|\bkey\s*code\b|\bkey (down|up)\b|\bclick\b|\bperform action\b|AXPress|\.keystroke|\.keyCode|\.click"#, bare) { return .refuse(Self.hands) }
-        if Self.matches(#"\bdo shell script\b|doShellScript|do script|doScript"#, bare) { return .fix("run shell commands directly, not through AppleScript") }
-        if Self.matches(#"\brun script\b|\bload script\b|\bstore script\b|use framework|ObjC|\$\.|\beval\s*\(|Function\s*\(|\bsystem attribute\b|«"#, bare) { return .confirm("Run a script? | It does more than control an app") }
-        if Self.matches(#"\b(read|write)\b[^\n]*\b(file|alias|POSIX)\b|\bopen for access\b"#, bare) { return .fix("read and write files with shell commands, not AppleScript") }
+        for address in script.addresses {
+            guard let address else { return .refuse(Self.unreadable) }
+            let verdict = open([address], [address])
+            if verdict != .ok { return verdict }
+        }
+        // What it hands to a shell is checked like any other command, if it's written right there.
+        let shell = #"\bdo\s+(shell\s+)?script\b|\b(write|input)\s+text\s+(?!of\b)|doShellScript|doScript"#
+        if Self.matches(shell, bare) {
+            let given = bare.matches(of: /\b(?:do\s+(?:shell\s+)?script|(?:write|input)\s+text)\s+"(\d+)"(?!\s*&)/.ignoresCase().wordBoundaryKind(.simple))
+            guard !isJavaScript, bare.ranges(of: try! Regex(shell).ignoresCase().wordBoundaryKind(.simple)).count == given.count else { return .refuse(Self.unreadable) }
+            for match in given { if case .refuse(let why) = check(script.texts[Int(match.1)!]) { return .refuse(why) } }
+            return .fix("run shell commands directly, not through AppleScript")
+        }
+        if !script.isReadable || Self.matches(#"\b(run|load|store) ?script\b|\bscript\s*"|use framework|current application's|«event"#, bare) { return .refuse(Self.unreadable) }
+        // `Macintosh HD:Users:me:a.pdf` is `/Users/me/a.pdf`.
+        func path(_ text: String) -> String { text.wholeMatch(of: /[^:\/]+((?::[^:\/]+){2,}):?/).map { String($0.1).replacing(":", with: "/") } ?? text }
+        for text in script.texts.map(path) where ["/", "~", ".", "file:"].contains(where: text.hasPrefix) { if case .refuse(let why) = secret(text) { return .refuse(why) } }
+        if Self.matches(#"\b(set|make)\b[^\n]*\bproperty list\b"#, bare) { return script.texts.contains { Self.matches(Self.doors, $0) } || bare.contains("&") ? .refuse(Self.page) : .confirm("Change a setting?") }
+        if Self.matches(#"\bsystem ?attribute\b|«"#, bare) { return .confirm("Run a script? | It does more than control an app") }
+        if Self.matches(#"\b(read|write)\b[^\n]*\b(file|alias|POSIX)\b|\bopen ?for ?access\b|\.(read|write)\b"#, bare) { return .fix("read and write files with shell commands, not AppleScript") }
+        if !isJavaScript {
+            for match in bare.matches(of: /\b(open|app|application|save|export)\b[^\n"]*"(\d+)"/.ignoresCase().wordBoundaryKind(.simple)) {
+                let file = path(script.texts[Int(match.2)!]), isPath = file.hasPrefix("/") || file.hasPrefix("~")
+                let verdict: Verdict = switch match.1.lowercased() {
+                case "open": open([file], [file])
+                case "save", "export": isPath ? exists(file, "it") : .ok
+                default: isPath ? open([file], [file]) : .ok
+                }
+                if verdict != .ok { return verdict }
+            }
+        }
+        if Self.matches(#"\bshortcuts?\b"#, bare + script.texts.filter { $0.hasPrefix("Shortcuts") || $0.hasPrefix("com.apple.shortcuts") }.joined()), Self.matches(#"(?<!\bon |\bend )\brun\b"#, bare) { return .confirm("Run one of your shortcuts?") }
         if Self.matches(#"\bempty\s+(the\s+)?trash\b|emptyTrash|\bempty\s*\(\s*\)"#, bare) { return .confirm("Empty the Trash?") }
         if Self.matches(#"\bdelete\b|\.delete\b|\bmove\b[^\n]*\bto\s+(the\s+)?trash\b"#, bare) { return .confirm("Delete it?") }
+        if Self.matches(#"\bsaving:?\s*no\b"#, bare) { return .confirm("Close it without saving?") }
+        if Self.matches(#"\bwith\s+(\w+\s+and\s+)?replacing\b|\breplacing:?\s*(true|yes)\b"#, bare) { return .confirm("Write over a file?") }
         if Self.matches(#"\bsend\b|\.send\b|\breply\b[^\n]*with|\bforward\b"#, bare) { return .confirm("Send it?") }
         // `log out` also prints a variable called out, unless the app is one that can log the user out.
-        let prints = Self.matches(#"\bset out to\b"#, bare) && !Self.matches("System Events|loginwindow", code)
+        let prints = Self.matches(#"\bset out to\b"#, bare) && !Self.matches("System Events|loginwindow", source)
         if Self.matches(prints ? #"\b(restart|shut ?down)\b"# : #"\b(restart|shut ?down|log ?out)\b"#, bare) { return .confirm("Restart or log out?") }
-        if Self.matches(#"\bopen location\b"#, bare), Self.matches(#"&|\#(Commands.unknown)"#, bare) || code.contains(Commands.unknown) { return .fix("open web addresses with `open`, written out in full") }
+        if Self.matches(#"\bopen location\b[^\n]*&"#, bare) { return .fix("open web addresses with `open`, written out in full") }
         return .ok
     }
 
@@ -453,7 +555,7 @@ public struct Guard: Sendable {
         var text = use.input ?? ""
         for (k, a) in args.enumerated() where ["-c", "-e", "-E", "-p", "-pe", "-ne", "-lpe", "-lne", "-0pe", "--eval", "--print", "-pE", "-nE"].contains(a) && args.indices.contains(k + 1) { text += "\n" + args[k + 1] }
         let language = ["python3": "Python", "python": "Python", "node": "JavaScript", "bun": "JavaScript", "deno": "JavaScript", "ruby": "Ruby", "perl": "Perl"][name] ?? name
-        let ask = Verdict.confirm("Run a small \(language) program? | Ditto can’t tell what it does")
+        let ask = unclear("Run a small \(language) program? | Ditto can’t tell what it does", use)
         guard !text.isEmpty, !text.contains(Commands.unknown) else { return ask }
         switch name {
         case "python3", "python":
@@ -463,7 +565,7 @@ public struct Guard: Sendable {
                 for part in match.1.split(separator: ",") { imports.append(part.split(separator: " ").first.map(String.init) ?? "") }
             }
             guard imports.allSatisfy(Self.pythonForText.contains) else { return ask }
-            let reaches = #"__|\b(open|exec|eval|compile|input|breakpoint|vars|FileIO)\s*\(|getattr|setattr|globals|importlib|sys\.(modules|path|settrace|_)|\bos\.|codecs|import\s*\*"#
+            let reaches = #"__|\b(open|exec|eval|compile|input|breakpoint|vars|FileIO)\s*\(|getattr|setattr|globals|importlib|sys\.(modules|path|settrace|_)|\bos\.|codecs|import\s*\*|\._[a-z]|\.modules\b|\bsystem\s*\(|popen|attrgetter|methodcaller|get_type_hints|ForwardRef"#
             // Reading a file is fine if it's plain which one: named in the program, or after it (those were checked before).
             var text = text
             for match in text.matches(of: /\bopen\(\s*(sys\.argv\[\d\]|0|"[^"\\]*"|'[^'\\]*')\s*(,\s*["']r[bt]?["']\s*)?(,\s*(newline|encoding|errors)\s*=\s*["'][^"']*["']\s*)*\)/).reversed() {
@@ -475,7 +577,8 @@ public struct Guard: Sendable {
             // -i edits files, and `s/…/…/e` runs what it finds.
             let edits = args.contains { $0.hasPrefix("-") && !$0.hasPrefix("--") && $0.contains("i") }
             let reaches = #"[`|]|\b(system|exec|open|unlink|qx|require|use|fork|syscall|socket|rename|eval|do|mkdir|rmdir|chmod|opendir|sysopen|link|symlink|truncate|ENV)\b|/[a-z]*e[a-z]*\s*(;|$)"#
-            return edits || Self.matches(reaches, text) ? ask : .ok
+            // `perl -ne print 'rm a |'`: a name like that is a command to it.
+            return edits || Self.matches(reaches, text) || args.contains { $0.contains("|") } ? ask : .ok
         case "node", "bun", "deno":
             let reaches = #"require|import|process\.(?!argv|stdout)|fetch|eval|Function|constructor|globalThis|global\b|module|Bun|Deno|WebSocket|XMLHttp|\[\s*['"`]"#
             return Self.matches(reaches, text) ? ask : .ok

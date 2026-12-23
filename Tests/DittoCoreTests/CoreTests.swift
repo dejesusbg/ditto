@@ -217,7 +217,9 @@ final class FakeSession: Session, @unchecked Sendable {
 
     func runner() -> Runner {
         let file = FileManager.default.temporaryDirectory.appending(path: "ditto-worked-\(UUID().uuidString).jsonl")
-        return Runner(box: Toolbox(tools: [], apps: []), shell: Shell(path: "/usr/bin:/bin", timeout: 10), recipes: Recipes(file: file), setups: SetupStore(file: file.appendingPathExtension("setup")))
+        var r = Runner(box: Toolbox(tools: [], apps: []), shell: Shell(path: "/usr/bin:/bin", timeout: 10), recipes: Recipes(file: file), setups: SetupStore(file: file.appendingPathExtension("setup")))
+        r.open = { [] }  // whatever is open on this Mac
+        return r
     }
 
     @Test func fixesItsOwnMistakeAndRemembers() async {
@@ -267,6 +269,7 @@ final class FakeSession: Session, @unchecked Sendable {
         #expect(blocked("0:50: execution error: Not authorized to send Apple events to Notes. (-1743)") == .app("Notes"))
         #expect(blocked("open /Users/x/Library/Safari/History.db: operation not permitted") == .fullDisk)
         // Closed by Ditto itself: no setting opens it.
+        #expect(blocked("open /Users/x/Library/Safari/LocalStorage/a: operation not permitted") == nil && blocked("zsh: operation not permitted: osascript") == nil)
         #expect(blocked("open /Users/x/Library/Application Support/Google/Chrome/Default/Cookies: operation not permitted") == nil)  // Go's way
         #expect(blocked("error Cannot write to Spotify's application files\ninfo Open System Settings > Privacy & Security > App Management and allow the terminal app\nfatal mkdir /Applications/Spotify.app/Contents/Resources/.x: operation not permitted") == .otherApps)
         #expect(blocked("touch: /Applications/Notes.app/Contents/x: Operation not permitted") == .otherApps)
