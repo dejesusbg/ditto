@@ -155,10 +155,13 @@ import Testing
     @Test func twoAtOnceInTheSameFolder() async throws {
         let r = runner()
         try make("a.txt", "b.txt")
-        let slow = Task { await does("mv -n a.txt a2.txt; sleep 1", r) }
+        // Hidden files don't count as changes. This one says that the other request is over.
+        let slow = Task { await does("mv -n a.txt a2.txt; until [ -e .over ]; do sleep 0.05; done", r) }
         while !names.contains("a2.txt") { try await Task.sleep(for: .milliseconds(20)) }
         await does("mv -n b.txt b2.txt", r)
+        try make(".over")
         await slow.value
+        try files.removeItem(at: folder.appending(path: ".over"))
         #expect(await undo(r) == .done("Put a.txt back | in \(folder.lastPathComponent)"))
         #expect(names == ["a.txt", "b2.txt"])
     }
