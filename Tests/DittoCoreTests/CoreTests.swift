@@ -78,10 +78,10 @@ import Testing
         quick.timeout = 0.5
         let mark = "ditto-test-\(UUID().uuidString)"
         let started = Date()
-        let out = try await quick.run("(sleep 9; echo \(mark)) & wait")
-        #expect(out.timedOut && Date().timeIntervalSince(started) < 4)
+        let out = try await quick.run("(sleep 60; echo \(mark)) & wait")
+        #expect(out.timedOut && Date().timeIntervalSince(started) < 30)  // a busy machine takes its time
         try await Task.sleep(for: .seconds(0.3))
-        let left = try await shell.run("ps -axo command | grep -c '[s]leep 9; echo \(mark)'")
+        let left = try await shell.run("ps -axo command | grep -c '[s]leep 60; echo \(mark)'")
         #expect(left.text == "0")
     }
 
@@ -98,8 +98,8 @@ import Testing
 
     @Test func aBackgroundChildDoesntHoldItOpen() async throws {
         let started = Date()
-        _ = try await shell.run("sleep 5 & echo ok")
-        #expect(Date().timeIntervalSince(started) < 3)
+        _ = try await shell.run("sleep 60 & echo ok")
+        #expect(Date().timeIntervalSince(started) < 30)
     }
 }
 

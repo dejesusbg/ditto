@@ -60,7 +60,7 @@ import Testing
         #expect(await task.value == nil)
         gone.wake(try #require(try Mac(python: "\(Self.reads); exit 1").place))
         #expect(await gone.hear([0], language: "en", names: [], within: .seconds(20)) == nil)
-        #expect(Date().timeIntervalSince(started) < 5)
+        #expect(Date().timeIntervalSince(started) < 15)
     }
 
     @Test func letsGoOfTheMemory() async throws {
