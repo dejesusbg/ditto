@@ -11,7 +11,7 @@ enum Demo {
         return args.firstIndex(of: "--scene").flatMap { args.indices.contains($0 + 1) ? Int(args[$0 + 1]) : nil }
     }
 
-    /// `scene` 0 (the first run) to 6 plays just that part.
+    /// `scene` 0 (the first run) to 7 (the picture in the README) plays just that part.
     static func play(_ jobs: Jobs, scene: Int? = nil) async {
         func wait(_ seconds: Double) async { try? await Task.sleep(for: .seconds(seconds)) }
         func speak(_ words: String, into job: Job) async {
@@ -23,7 +23,7 @@ enum Demo {
                 job.state = .transcribing
                 for _ in 0..<4 { job.level = .random(in: 0.35...1); await wait(0.05) }
             }
-            job.level = 0
+            (job.level, job.said) = (0, words)
         }
         // A key going down on a card, long enough to choose.
         func hold(_ i: Int) async {
@@ -61,6 +61,7 @@ enum Demo {
         if scene ?? 2 == 2 {
             job = jobs.show(.listening); await voices(job); await speak("tell Laura I'll be late", into: job)
             job.state = .processing; await wait(0.9)
+            job.said = ""
             job.state = .confirm(question: "Send it to Laura?", details: "“I’ll be ten minutes late, start without me.”\nTo +57 300 000 0000, in Messages"); await wait(2.4)
             job.state = .processing; await wait(0.8); job.state = .done; await wait(1.6)
 
@@ -95,6 +96,19 @@ enum Demo {
         if scene ?? 6 == 6 {
             job = jobs.show(.rate); await wait(1.6); await hold(0); job.state = .result("Thanks", detail: nil); await wait(3.4)
             job = jobs.show(.rate); await wait(1.2); await hold(2); job.state = .sorry; await wait(2.4); jobs.remove(job)
+        }
+
+        if scene ?? 7 == 7 {
+            jobs.show(.ready); await wait(1.8); jobs.list.forEach(jobs.remove); await wait(0.5)
+            job = jobs.show(.listening); await voices(job); await speak("Rename these receipts with the store and the date.", into: job)
+            job.state = .processing; await wait(1.3)
+            job.state = .working("Reading the receipts"); await wait(0.5)
+            let other = jobs.show(.listening); await voices(other); await speak("And turn on dark mode.", into: other)
+            other.state = .processing; await wait(0.3); other.state = .result("Dark mode is on", detail: nil); await wait(1.2)
+            job.state = .result("Renamed 5 receipts", detail: "in Receipts"); await wait(4.4)
+            job = jobs.show(.listening); await voices(job); await speak("Wait, undo that.", into: job)
+            job.state = .processing; await wait(0.2)
+            job.state = .result("Put 5 files back", detail: "in Receipts"); await wait(4.4)
         }
     }
 

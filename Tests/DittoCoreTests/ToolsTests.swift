@@ -11,6 +11,14 @@ func temporary(_ name: String) -> URL {
 @Suite struct CatalogTests {
     static let entries = Catalog.entries(in: Catalog.folder)
 
+    @Test func askingHowAToolWorksShowsItsNotesOnce() async throws {
+        let tool = try Catalog.read(Catalog.folder.appending(path: "video")), asked = FakeSession(["RUN: Checking\nvideo-edit --help 2>&1 | head -40", "RUN: Checking again\ntrue; video-edit --help", "SAY: ok"])
+        let file = FileManager.default.temporaryDirectory.appending(path: "ditto-\(UUID().uuidString)")
+        let runner = Runner(box: Toolbox(tools: [], apps: [], trusted: [tool], installed: ["video"]), shell: Shell(path: "/usr/bin:/bin", timeout: 5), recipes: Recipes(file: file), setups: SetupStore(file: file.appendingPathExtension("setup")))
+        #expect(await runner.run("shorten my talk", session: asked, ask: { _, _ in .no }) == .answer("ok"))
+        #expect(asked.heard[1].contains("--cut-silence") && !asked.heard[2].contains("--cut-silence"))
+    }
+
     @Test(arguments: entries) func isFine(_ folder: URL) throws {
         let tool = try Catalog.read(folder)
         #expect(!tool.notes.isEmpty)
@@ -165,7 +173,8 @@ private actor Hands {
     init(_ presses: [Onboarding.Press]) { self.presses = presses }
     func press(_ card: Onboarding.Card, _ met: @Sendable () async -> Bool) async -> Onboarding.Press {
         switch card { case .choice(let title, _, _), .step(let title, _, _, _, _): if seen.last != title { seen.append(title) } }
-        if !presses.isEmpty { return presses.removeFirst() }
+        // As in the app, `.met` is only said once it's true.
+        if !presses.isEmpty, case let press = presses.removeFirst(), press != .met { return press }
         for _ in 0..<60 { if await met() { return .met }; try? await Task.sleep(for: .milliseconds(50)) }
         return .notNow
     }

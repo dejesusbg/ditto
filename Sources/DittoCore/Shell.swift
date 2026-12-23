@@ -22,7 +22,8 @@ public struct Shell: Sendable {
 
     /// `sandbox` keeps private files closed. `replaces` lets `>` write over a file that's already there.
     func run(_ command: String, limit: Int = 6000, sandbox: Sandbox?, replaces: Bool) async throws -> Output {
-        var zsh = ["-f"]
+        // `*.pdf` is also `HOTEL.PDF`, as in Finder.
+        var zsh = ["-f", "-o", "nocaseglob"]
         if !replaces { zsh += ["-C", "-o", "appendcreate"] }
         zsh += ["-c", command]
         return try await start(sandbox == nil ? "/bin/zsh" : "/usr/bin/sandbox-exec", sandbox.map { ["-p", $0.profile, "/bin/zsh"] + zsh } ?? zsh, limit: limit)
@@ -60,7 +61,7 @@ public struct Shell: Sendable {
         let code = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (c: CheckedContinuation<Int32, Error>) in
                 process.terminationHandler = { c.resume(returning: $0.terminationStatus) }
-                do { try process.run() } catch {
+                do { try process.run(); box.started() } catch {
                     process.terminationHandler = nil
                     c.resume(throwing: error)
                 }
@@ -79,7 +80,36 @@ public struct Shell: Sendable {
         return out.text.replacingOccurrences(of: "zsh:1: ", with: "")
     }
 
-    static func quote(_ text: String) -> String { "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+    /// The first of these that isn't a program, or anything else zsh knows.
+    func unknown(_ uses: [Commands.Use]) async -> String? {
+        let names = uses.filter { $0.file == nil && !$0.program.contains(Commands.unknown) }.map { Self.quote($0.program) }
+        guard !names.isEmpty, let out = try? await run("whence -w -- " + names.joined(separator: " ")), out.code == 1 else { return nil }
+        return out.text.split(separator: "\n").first { $0.hasSuffix(": none") }.map { String($0.dropLast(6)) }
+    }
+
+    /// The same for AppleScript, and only when every app in it is one of `apps`: macOS asks the user where the others are.
+    func scriptError(in command: String, apps: [String]) async -> String? {
+        for use in Commands.uses(in: command) where use.program == "osascript" && use.file == nil {
+            let words = use.arguments + [use.input ?? ""]
+            guard use.input != nil || use.arguments.contains("-e"), !words.contains(where: { $0.contains(Commands.unknown) }),
+                  words.flatMap({ $0.matches(of: /(?i)\bapp(?:lication)?\s*\(?"([^"]*)"/).map { String($0.1) } }).allSatisfy(apps.contains) else { continue }
+            var quick = self
+            quick.timeout = 5
+            let compiled = FileManager.default.temporaryDirectory.appending(path: "ditto-\(UUID().uuidString).scpt")
+            defer { try? FileManager.default.removeItem(at: compiled) }
+            // Only the script and its language: `-o` or a file's name after them would be for `osascript`, and `osacompile` writes there.
+            var script: [String] = [], rest = use.arguments[...]
+            while let flag = rest.first, ["-e", "-l"].contains(flag), rest.count > 1 {
+                script += rest.prefix(2)
+                rest = rest.dropFirst(2)
+            }
+            let check = (["/usr/bin/osacompile", "-o", compiled.path] + script).map(Self.quote).joined(separator: " ")
+            if let out = try? await quick.run(check + " <<< " + Self.quote(use.input ?? ""), limit: 300), out.code == 1 { return out.text }
+        }
+        return nil
+    }
+
+    public static func quote(_ text: String) -> String { "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'" }
 
     static func environment(path: String) -> [String: String] {
         var env = ProcessInfo.processInfo.environment
@@ -144,16 +174,20 @@ final class ProcessBox: @unchecked Sendable {
     private let process: Process
     private let lock = NSLock()
     private var _timedOut = false
+    /// Stopped in the moment before it began.
+    private var isUnwanted = false
     var timedOut: Bool { lock.withLock { _timedOut } }
 
     init(_ process: Process) { self.process = process }
 
     func stop(timedOut: Bool) {
         lock.withLock {
-            guard process.isRunning else { return }
+            guard process.isRunning else { isUnwanted = true; return }
             _timedOut = timedOut
             let pid = process.processIdentifier
             if getpgid(pid) == pid { kill(-pid, SIGTERM) } else { process.terminate() }
         }
     }
+
+    func started() { if lock.withLock({ isUnwanted }) { stop(timedOut: false) } }
 }

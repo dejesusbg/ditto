@@ -1,0 +1,4 @@
+- Join, in the order given: `pdf-pages "1 a.pdf" "2 b.pdf" -o joined.pdf`. Pictures work the same way: `pdf-pages scan1.jpg scan2.jpg -o scans.pdf`.
+- Only some pages: `pdf-pages "report.pdf:1-2,5" -o new.pdf`. `3-` goes on to the end. To split one, do this once for each part. It never writes over a file.
+- What several PDFs say: `pdf-text *.pdf` prints every line of them after its file's name, so `pdf-text *.pdf | grep -i "word"` finds the file. LOOK is for one PDF, or for a scan, which has no text.
+- They can't make a PDF smaller or change its text.

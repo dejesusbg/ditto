@@ -6,7 +6,9 @@ public struct Recipes: Sendable {
     public struct Entry: Codable, Sendable, Equatable {
         public var request: String
         public var command: String
-        public init(request: String, command: String) { self.request = request; self.command = command }
+        /// What to show if it's done again without the model. nil = it isn't (see `Guard.canRepeat`).
+        public var say: String?
+        public init(request: String, command: String, say: String? = nil) { self.request = request; self.command = command; self.say = say }
     }
 
     public var file: URL
@@ -51,8 +53,12 @@ public struct Recipes: Sendable {
             guard about.contains(tool.id) || about.contains(tool.name.lowercased()) else { return true }
             return Commands.uses(in: entry.command).contains { tool.commands.contains($0.program) }
         }
-        guard kept.count < entries.count else { return }
-        let lines = kept.compactMap { try? Self.encoder.encode($0) }.map { $0 + Data("\n".utf8) }
+        if kept.count < entries.count { save(kept) }
+    }
+
+    private func save(_ entries: [Entry]) {
+        let lines = entries.compactMap { try? Self.encoder.encode($0) }.map { $0 + Data("\n".utf8) }
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? Data(lines.joined()).write(to: file, options: .atomic)
     }
 
@@ -62,8 +68,10 @@ public struct Recipes: Sendable {
         return e
     }
 
+    /// One that can be done again is kept twice: that's its proof.
     public func add(_ entry: Entry) {
-        guard entry.command.count < 1500, !all().contains(entry), let line = try? Self.encoder.encode(entry) else { return }
+        guard entry.command.count < 1500, entry.command != "ditto-cli undo", entry.say == nil ? !all().contains(where: { $0.request == entry.request && $0.command == entry.command })
+            : proven(for: entry.request)?.command != entry.command, let line = try? Self.encoder.encode(entry) else { return }
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         if let handle = try? FileHandle(forWritingTo: file) {
             defer { try? handle.close() }
@@ -72,5 +80,65 @@ public struct Recipes: Sendable {
         } else {
             try? (line + Data("\n".utf8)).write(to: file)
         }
+    }
+
+    // MARK: Without the model
+
+    /// The same words led to the same command the last two times, so the model has nothing to add. One number may
+    /// differ: "set the volume to 30%" also knows 50.
+    public func proven(for request: String) -> Entry? {
+        let mine = all().filter { Self.shape($0.request).words == Self.shape(request).words }.suffix(2).map { $0.with(Self.shape(request).number) }
+        return mine.count == 2 && mine[0].command == mine[1].command && mine.allSatisfy { $0.say != nil } ? mine[1] : nil
+    }
+
+    /// Whether these words were understood on their own before.
+    func knows(_ request: String) -> Bool { all().contains { Self.shape($0.request).words == Self.shape(request).words && !Self.points(request, $0.command) } }
+
+    /// "No, the other one" is about the request before it.
+    static func corrects(_ request: String) -> Bool { Guard.matches(#"^\W*(no|not|nope|wrong|undo|that'?s (not|wrong)|i (said|meant|wanted)|eso no|así no|mal|deshaz|quise|dije)\b"#, request.replacing("’", with: "'")) }
+
+    /// "Actually, say I'll be late": a change to what's being asked about.
+    static func changes(_ answer: String) -> Bool { corrects(answer) || Guard.matches(#"^\W*(actually|okay|ok|but|and|mejor)?\W*(say|make it|write|put|change it|dile|di|pon|escribe|cámbialo)\b|\b(instead|en vez de eso)\W*$"#, answer) }
+
+    /// It may have been wrong, so it has to prove itself again.
+    public func doubt(_ request: String) {
+        let entries = all(), words = Self.shape(request).words
+        let doubted = entries.map { Self.shape($0.request).words == words ? Entry(request: $0.request, command: $0.command) : $0 }
+        if doubted != entries { save(doubted) }
+    }
+
+    /// "Open that" is something else every time. "Pause it" isn't.
+    static func points(_ request: String, _ command: String) -> Bool {
+        Guard.matches(#"\b(it|this|that|these|those|here|there|again|same|eso|esto|ese|esa|este|esta|aquí|ahí|otra vez|mismo|misma|\w+[aeiáéí]r?l[oa]s?)\b"#, request)
+            && (!command.hasPrefix("osascript") || command.contains("play track"))
+    }
+
+    /// Today's date, written into the command, makes it wrong tomorrow.
+    static func isDated(_ command: String, for request: String, now: Date = Date()) -> Bool {
+        let today = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: now), said = request.split { !$0.isNumber }
+        let numbers = [today.year!, today.month!, today.day!].map(String.init).filter { !said.contains($0[...]) }
+        return Guard.matches(#"\b(20\d\d|0?(\#(numbers.joined(separator: "|"))))\b|\b(mon|tues|wednes|thurs|fri|satur|sun)day\b|\b(january|february|march|april|june|july|august|september|october|november|december)\b"#, command)
+    }
+
+    /// The words without capitals and punctuation around them (2+5 isn't 2-5), and with "#" for the number if there's only one.
+    static func shape(_ request: String) -> (words: String, number: String?) {
+        var words = request.lowercased().replacing("’", with: "'").split(whereSeparator: \.isWhitespace)
+            .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ".,;:!?¡¿…\"“”'()")) }.filter { !$0.isEmpty }
+        let numbers = words.indices.filter { words[$0].wholeMatch(of: /\d+%?/) != nil }
+        guard numbers.count == 1 else { return (words.joined(separator: " "), nil) }
+        let number = words[numbers[0]].filter(\.isNumber)
+        words[numbers[0]].replace(number, with: "#")
+        return (words.joined(separator: " "), number)
+    }
+}
+
+extension Recipes.Entry {
+    /// The same for another number. If it's not clear what the number does in the command, only the same one will do.
+    fileprivate func with(_ number: String?) -> Self {
+        guard let number, let old = Recipes.shape(request).number, old != number else { return self }
+        let alone = #"(?<![\w.])\#(old)(?!\w|\.\d)"#
+        func swapped(_ text: String) -> String { text.replacingOccurrences(of: alone, with: number, options: .regularExpression) }
+        let places = (try? NSRegularExpression(pattern: alone))?.numberOfMatches(in: command, range: NSRange(command.startIndex..., in: command))
+        return .init(request: request, command: swapped(command), say: places == 1 ? say.map(swapped) : nil)
     }
 }

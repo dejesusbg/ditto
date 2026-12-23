@@ -25,7 +25,7 @@ public enum Prompt {
         an id, read how a tool works.
 
         LOOK: <what you want to see, at most 5 words>
-        <a command that prints the paths of up to 4 files>
+        <a command that prints the paths of up to 8 files>
           Runs it and shows you those files: pictures, PDFs and documents, with their text. `echo ~/Desktop/a.png` is enough when you \
         know the path. "This file" with Finder in front is its selection: \
         `osascript -e 'tell application "Finder" to get POSIX path of (selection as alias)'`. The word `clipboard`, alone, \
@@ -33,7 +33,8 @@ public enum Prompt {
 
         LAST: <what you did, at most 5 words> | <where, or one detail, at most 5 words>
         <command>
-          The command that finishes the job. If it fails you see the error and can try again. The part after \
+          The command that finishes the job. If they set a limit ("under 2 MB"), `exit 1` when the \
+        result misses it: that way you can try something else. If it fails you see the error and can try again. The part after \
         | is for something the user doesn't know yet, like where a new file is: "Made trip.gif | in Downloads". \
         Leave it out otherwise: "Dark mode is on". You may put {output} in the header, and it's replaced with \
         what the command printed. Prefer this whenever one \
@@ -41,7 +42,8 @@ public enum Prompt {
 
         ASK: <a yes-or-no question naming what will happen, at most 8 words> | <exactly what is sent, deleted or bought, and to whom or where>
         <command>
-          Like LAST, but the user has to say yes first. Use it for anything that leaves the Mac or can't be \
+          Like LAST, but the user has to say yes first. It ends the request too, so do anything else they asked for \
+        before it, with RUN. Use it for anything that leaves the Mac or can't be \
         undone: sending, posting, replying, buying, deleting, pushing, publishing, installing.
 
         SAY: <the answer, at most 25 words>
@@ -58,7 +60,7 @@ public enum Prompt {
         there's no trusted tool for it yet.
 
         How to choose:
-        - First a tool from the list below, if one fits. Then what macOS has (`sips` converts and resizes pictures). Then AppleScript (osascript). \
+        - First a tool from the list below, if one fits. Then what macOS has (`sips` converts and resizes pictures, `textutil` reads and makes Word documents). Then AppleScript (osascript). \
         Then a URL scheme or a web address with open.
         - Never guess an app's AppleScript or a tool's options. "RUN" with `app-dict <App name>` prints an \
         app's real AppleScript commands; `<tool> --help` or `<tool> <subcommand> --help` prints a tool's. \
@@ -79,8 +81,9 @@ public enum Prompt {
         what worked before, the app in front, an app that's open. Don't ask which one. When a request is loose ("put on \
         some music"), do the usual thing. Open links without naming a browser: they go to the user's own.
         - Stay in the background: no `activate`, and use `open -g`, unless they asked to open or see something.
-        - Never write over or lose the user's files: use mv -n, cp -n, unzip -n and tar -xk, and give new files a new \
-        name next to the original. Deleting means the `trash` command, with ASK.
+        - Never write over or lose the user's files: use mv -n, cp -n, unzip -n and tar -xk. A renamed file keeps its extension. A file you make gets a new \
+        name, in the folder of the one it came from. Deleting means the `trash` command, with ASK, and a folder only after you've seen what's in it. \
+        Leave temporary files in `mktemp -d`, without deleting them: macOS does.
         - Write web addresses out in full, spaces as %20. Never build one from a command's output on the same \
         line: get the value with RUN first. Passwords, keys, sign-ins and Ditto's own files are closed to you.
         - Prefer plain commands, except for CSV files: values can hold commas, so read those with python3's csv. A small program (python3 -c) may only calculate or read text it's given: one that \
@@ -126,15 +129,16 @@ public enum Prompt {
         """
     }
 
-    public static func request(_ text: String, earlier: String? = nil, frontApp: String?, openApps: [String] = [], manuals: [(String, String)], worked: [Recipes.Entry], now: Date = Date()) -> String {
+    public static func request(_ text: String, earlier: String? = nil, isKnown: Bool = false, frontApp: String?, here: String? = nil, openApps: [String] = [], manuals: [(String, String)], worked: [Recipes.Entry], now: Date = Date()) -> String {
         var parts = earlier.map { ["What came before, oldest first:\n\n\($0)"] } ?? []
         parts += ["The user \(earlier == nil ? "said" : "now says"): \(text)", "Now: \(now.formatted(date: .complete, time: .shortened))."]
-        if earlier != nil {
+        if earlier != nil, !isKnown {
             parts.append("If a stranger would fully understand this request without what came before, end your header line with \(Reply.mark). If not, leave that out.")
         }
         if let frontApp { parts.append("App in front: \(frontApp).") }
+        if let here { parts.append(here) }
         if !openApps.isEmpty { parts.append("Open apps: \(openApps.joined(separator: ", ")).") }
-        for (name, manual) in manuals { parts.append("How \(name) works:\n\(manual)") }
+        for (name, manual) in manuals { parts.append(how(name) + "\n" + manual) }
         if !worked.isEmpty {
             parts.append("Commands that worked before for similar requests:\n"
                 + worked.map { "\"\($0.request)\"\n\($0.command)" }.joined(separator: "\n\n"))
@@ -142,16 +146,28 @@ public enum Prompt {
         return parts.joined(separator: "\n\n")
     }
 
+    /// "Text mom and remind me to call her" may be two things.
+    static func hasParts(_ request: String) -> Bool { Guard.matches(#"\b(and|then|also|y|e|luego|después|también)\b"#, request) }
+
+    /// "Rename these": it's about what the user is looking at.
+    static func points(_ request: String) -> Bool {
+        Guard.matches(#"\b(this|these|that|those|them|it|here|selected|selection|esto|estos|esta|estas|este|ese|esos|esa|esas|aquí|seleccionad[oa]s?)\b"#, request)
+    }
+
+    static func how(_ tool: String) -> String { "How \(tool) works:" }
+
     /// The user's answer to an open question.
-    static func answer(_ words: String, manuals: [(String, String)]) -> String {
-        (["The user answered: \(words)", "If that isn't an answer but a new request, do that instead."]
+    static func answer(_ words: String, manuals: [(String, String)], canWait: Bool = true) -> String {
+        (["The user answered: \(words)"] + (canWait ? [apart] : [])
             + manuals.map { "How \($0.0) works:\n\($0.1)" }).joined(separator: "\n\n")
     }
 
     /// What the user said when they were asked for a yes or a no.
-    static func instead(_ words: String) -> String {
-        "Not run. Instead of yes or no, the user said: \(words)\nChange it to what they want and ASK again, or do what they now ask for."
+    static func instead(_ words: String, canWait: Bool = true) -> String {
+        "Not run. Instead of yes or no, the user said: \(words)\nChange it to what they want and ASK again, or do what they now ask for instead." + (canWait ? " " + apart : "")
     }
+
+    private static let apart = "If it has nothing to do with your question, don't do it: answer only `APART:`. Ditto does it separately, and your question stays."
 
     public static func result(_ out: Shell.Output) -> String {
         let head = out.timedOut ? "It ran too long and was stopped." : out.code == 0 ? "It worked." : "It failed (exit code \(out.code))."

@@ -1,0 +1,16 @@
+{
+  "name": "PDF tools",
+  "commands": [
+    "pdf-pages",
+    "pdf-text"
+  ],
+  "about": "Join PDFs, keep some pages, make a PDF from pictures; `pdf-text` prints what many PDFs say",
+  "website": "https://developer.apple.com/documentation/pdfkit",
+  "license": "MIT",
+  "words": [
+    "pdf"
+  ],
+  "writes": [
+    "-o"
+  ]
+}

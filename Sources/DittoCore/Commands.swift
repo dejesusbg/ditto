@@ -322,6 +322,12 @@ enum Commands {
                     i += 2
                     continue
                 }
+                // `*.png(om[1])`: the newest one. Only the letters that sort and filter, since others run code.
+                if c == "(", inWord, let close = text[i...].firstIndex(of: ")"),
+                   String(text[(i + 1)..<close]).wholeMatch(of: /[.\/ND]*([oO][nLmac])?[.\/ND]*(\[\d+(,-?\d+)?\])?/) != nil {
+                    i = close + 1
+                    continue
+                }
                 if c == "#", !inWord {
                     while let n = at(i), n != "\n" { i += 1 }
                     continue
@@ -406,6 +412,8 @@ enum Commands {
                 return
             }
             let program = (first as NSString).lastPathComponent, arguments = Array(rest.dropFirst())
+            // `while IFS= read -r line`: it only counts for that one `read`.
+            if program == "read", alone.last?.0 == "IFS" { found.assigned.removeLast() }
             if program == "for" || program == "select" || program == "read", let name = arguments.first(where: { !$0.hasPrefix("-") }) { values[name] = nil }
             if ["export", "local", "typeset", "declare", "readonly"].contains(program) {
                 for a in arguments { if let match = a.wholeMatch(of: /([A-Za-z_][A-Za-z0-9_]*)=([\s\S]*)/) {

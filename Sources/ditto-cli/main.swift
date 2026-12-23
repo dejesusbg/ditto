@@ -39,7 +39,7 @@ if args.first == "--help" { args = ["help"] }
 if let first = args.first, Own.words.contains(first) {
     do { try await Own(path: path).run(args); exit(0) } catch { print("✗ \(error.localizedDescription)"); exit(1) }
 }
-guard !Own.inRequest else { print("✗ A request can't start another one"); exit(2) }
+guard !Own.inRequest else { print("✗ ditto-cli only changes Ditto's own settings. Use the program that does it, like zip, sips or osascript."); exit(2) }
 
 let box = Toolbox.scan(path: path)
 var runner = Runner(box: box, shell: Shell(path: path))
@@ -47,6 +47,12 @@ runner.planOnly = plan
 if fresh {
     runner.recipes = Recipes(file: FileManager.default.temporaryDirectory.appending(path: "ditto-\(UUID().uuidString).jsonl"))
     runner.names = Names(file: FileManager.default.temporaryDirectory.appending(path: "ditto-\(UUID().uuidString).txt"))
+}
+
+/// Asked for while a question waited. The app does it right away; here it has to wait for the terminal.
+@MainActor enum Later {
+    static var requests: [String] = []
+    static func add(_ request: String) { requests.append(request) }
 }
 
 @MainActor func handle(_ request: String) async throws -> Bool {
@@ -58,6 +64,7 @@ if fresh {
         case .status(let s): print("… \(s)")
         case .command(let c): if verbose || plan { print("$ \(c)") }
         case .output(let o): if verbose { print("  [\(o.code)] \(o.text.prefix(1500))") }
+        case .another(let words): await Later.add(words)
         }
     }, ask: { question, command in
         print(question.replacingOccurrences(of: " | ", with: "\n") + (command.map { "\n$ \($0)\ny to do it, or say what you want instead: " } ?? "\n> "), terminator: "")
@@ -73,6 +80,11 @@ if fresh {
     case .missing(let tool): print("✗ \(tool.name) isn't installed: \(tool.website)  (\(time))")
     case .declined, .unanswered: print("Left alone.")
     case .failed(let s): print("✗ \(s)  (\(time))"); return false
+    }
+    if !Later.requests.isEmpty {
+        let next = Later.requests.removeFirst()
+        print("» \(next)")
+        return try await handle(next)
     }
     return true
 }

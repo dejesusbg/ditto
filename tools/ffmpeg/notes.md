@@ -1,5 +1,6 @@
 - Always pass `-n` (never write over a file) and `-hide_banner -loglevel error`.
 - GIF: `ffmpeg -n -hide_banner -loglevel error -i in.mp4 -vf "fps=12,scale=640:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse" out.gif`
 - Smaller video: `-c:v hevc_videotoolbox -q:v 50 -tag:v hvc1 -c:a aac`. It uses the Mac's video chip, so it's quick.
-- Cut without re-encoding: `-ss 00:00:10 -to 00:00:20 -i in.mp4 -c copy out.mp4`
+- Cut exactly there: `-ss 00:00:10 -to 00:00:20 -i in.mp4 -c:v h264_videotoolbox -q:v 65 -c:a aac out.mp4`. With `-c copy` it starts seconds off, so that's only for a rough cut of a very long video.
+- Pictures side by side, all as tall as the smallest: `h=$(sips -g pixelHeight a.png b.png | awk '/Height/ {print $2}' | sort -n | head -1); ffmpeg -n -hide_banner -loglevel error -i a.png -i b.png -filter_complex "[0]scale=-1:${h}[a];[1]scale=-1:${h}[b];[a][b]hstack=inputs=2" out.png`. It has to be `${h}`: zsh reads `$h[a]` as a list.
 - Length and size: `ffprobe -v error -show_entries format=duration,size -of default=nw=1 in.mp4`

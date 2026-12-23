@@ -154,7 +154,6 @@ public struct Guard: Sendable {
         if let file = use.file, !["/usr/bin/", "/bin/", "/usr/sbin/", "/sbin/", "/opt/homebrew/bin/", "/usr/local/bin/", "/opt/homebrew/opt/", "/usr/libexec/"].contains(where: file.hasPrefix) {
             return .confirm("Run \(Self.short(file))? | A program Ditto doesn’t know")
         }
-        if allowed.contains(name) { return Self.risky(args).map { .confirm("Let \(name) \($0)?") } ?? outside(args) }
 
         switch name {
         case "cp", "mv", "ln":
@@ -227,6 +226,8 @@ public struct Guard: Sendable {
         case "launchctl", "crontab", "at", "batch": return ["list", "print", "-l"].contains(args.first ?? "") ? .ok : .confirm("Change what runs by itself?")
         case "ditto-cli": return .ok
         case _ where Self.harmless.contains(name): return .ok
+        // After the rules above: a yes to Homebrew's `wget` or `trash` isn't one to what they send or delete.
+        case _ where allowed.contains(name): return Self.risky(args).map { .confirm("Let \(name) \($0)?") } ?? outside(args)
         default: return .confirm("Run \(name)? | Ditto doesn’t know if it’s safe")
         }
     }
@@ -431,12 +432,14 @@ public struct Guard: Sendable {
         let bare = code.replacing(/"(?:[^"\\]|\\.)*"/, with: "\"\"").replacing(/'(?:[^'\\\n]|\\.)*'/, with: "''")
         if Self.matches(#"\bkeystroke\b|\bkey\s*code\b|\bkey (down|up)\b|\bclick\b|\bperform action\b|AXPress|\.keystroke|\.keyCode|\.click"#, bare) { return .refuse(Self.hands) }
         if Self.matches(#"\bdo shell script\b|doShellScript|do script|doScript"#, bare) { return .fix("run shell commands directly, not through AppleScript") }
-        if Self.matches(#"\brun script\b|\bload script\b|\bstore script\b|use framework|ObjC|\$\.|\beval\s*\(|Function\s*\(|\bsystem attribute\b"#, bare) { return .confirm("Run a script? | It does more than control an app") }
+        if Self.matches(#"\brun script\b|\bload script\b|\bstore script\b|use framework|ObjC|\$\.|\beval\s*\(|Function\s*\(|\bsystem attribute\b|«"#, bare) { return .confirm("Run a script? | It does more than control an app") }
         if Self.matches(#"\b(read|write)\b[^\n]*\b(file|alias|POSIX)\b|\bopen for access\b"#, bare) { return .fix("read and write files with shell commands, not AppleScript") }
         if Self.matches(#"\bempty\s+(the\s+)?trash\b|emptyTrash|\bempty\s*\(\s*\)"#, bare) { return .confirm("Empty the Trash?") }
         if Self.matches(#"\bdelete\b|\.delete\b|\bmove\b[^\n]*\bto\s+(the\s+)?trash\b"#, bare) { return .confirm("Delete it?") }
         if Self.matches(#"\bsend\b|\.send\b|\breply\b[^\n]*with|\bforward\b"#, bare) { return .confirm("Send it?") }
-        if Self.matches(#"\b(restart|shut down|log out)\b"#, bare) { return .confirm("Restart or log out?") }
+        // `log out` also prints a variable called out, unless the app is one that can log the user out.
+        let prints = Self.matches(#"\bset out to\b"#, bare) && !Self.matches("System Events|loginwindow", code)
+        if Self.matches(prints ? #"\b(restart|shut ?down)\b"# : #"\b(restart|shut ?down|log ?out)\b"#, bare) { return .confirm("Restart or log out?") }
         if Self.matches(#"\bopen location\b"#, bare), Self.matches(#"&|\#(Commands.unknown)"#, bare) || code.contains(Commands.unknown) { return .fix("open web addresses with `open`, written out in full") }
         return .ok
     }
@@ -496,9 +499,58 @@ public struct Guard: Sendable {
     func onlyLooks(_ command: String) -> Bool {
         let found = Commands.read(command)
         // `echo` alone prints what the model already knew.
-        return !Set(found.uses.map(\.program)).isSubset(of: ["echo", "printf", "cd", "test", "[", "[[", "true"]) && found.writes.allSatisfy { $0.file == "/dev/null" } && found.uses.allSatisfy { use in
+        return !Set(found.uses.map(\.program)).isSubset(of: Self.saying) && found.writes.allSatisfy { $0.file == "/dev/null" } && found.uses.allSatisfy { use in
             let changes = use.program == "sed" && use.arguments.contains { $0.hasPrefix("-i") } || use.program == "find" && use.arguments.contains("-delete")
-            return Self.looking.contains(use.program) && !changes
+            let prints = use.program == "textutil" && use.arguments.contains("-stdout") || use.program == "pdf-text"
+            return (Self.looking.contains(use.program) || use.program == "for" || prints) && !changes
+        }
+    }
+
+    /// An app is opened or asked something, and that's all. After "Send it?" that would be a lie.
+    static func onlyOpens(_ command: String) -> Bool {
+        let found = Commands.read(command)
+        return found.writes.isEmpty && !found.uses.isEmpty && found.uses.allSatisfy { use in
+            switch use.program {
+            case "open": return use.arguments.allSatisfy { $0.hasPrefix("-") || $0.wholeMatch(of: /[A-Za-z][\w+.-]*:(\/\/)?/) != nil } && use.arguments.contains { $0.contains(":") }
+            case "osascript":
+                let code = ([use.input ?? ""] + use.arguments.filter { $0 != "-e" }).joined(separator: "\n").replacing(/"(?:[^"\\]|\\.)*"/, with: "\"\"")
+                return code.firstMatch(of: /\b(delete|make|send|set|move|duplicate|close|save|add|play)\b/) == nil && code.split(separator: "\n").allSatisfy { $0.trimmingCharacters(in: .whitespaces).wholeMatch(of: /(tell application "" ?(to )?)?((activate|launch|(get|count) .+|end tell)?)/) != nil }
+            default: return false
+            }
+        }
+    }
+
+    /// `echo ~/a.png` changes nothing. It's how a picture or a PDF is shown to the model.
+    static func onlyPrints(_ command: String) -> Bool {
+        let found = Commands.read(command)
+        return found.writes.isEmpty && Set(found.uses.map(\.program)).isSubset(of: saying)
+    }
+
+    private static let saying: Set = ["echo", "printf", "cd", "test", "[", "[[", "true", "for"]
+
+    /// Whether it may be done again without asking the model: all it does is look something up, play or skip music, set the
+    /// volume or dark mode, or open something. Twice does no harm, and nothing is sent, made, changed or lost.
+    func canRepeat(_ command: String) -> Bool {
+        guard check(command) == .ok else { return false }
+        let found = Commands.read(command)
+        return onlyLooks(command) || found.writes.isEmpty && found.uses.contains { ["osascript", "open"].contains($0.program) } && found.uses.allSatisfy { use in
+            switch use.program {
+            case "osascript": Self.onlyPlays(use)
+            case "open": use.arguments.allSatisfy { !$0.contains(":") || $0.hasPrefix("https://") }
+            default: Self.looking.contains(use.program) || use.program == "sleep"
+            }
+        }
+    }
+
+    /// AppleScript with nothing in it but these few things, one per line.
+    private static func onlyPlays(_ use: Commands.Use) -> Bool {
+        var code = [use.input ?? ""], rest = use.arguments[...]
+        while let flag = rest.popFirst() {
+            guard flag == "-e", let line = rest.popFirst() else { return false }
+            code.append(line)
+        }
+        return code.joined(separator: "\n").replacing(/"(?:[^"\\]|\\.)*"/, with: "\"\"").split(separator: "\n").allSatisfy { line in
+            line.trimmingCharacters(in: .whitespaces).wholeMatch(of: /(tell (application "" to|application "" to tell appearance preferences to|appearance preferences to) )?((next|previous) track|play( track "")?|pause|playpause|set volume [\w ()+-]+|set (sound volume|shuffling|repeating|dark mode) to [\w ()+-]+|tell (application ""|appearance preferences)|end tell|activate|(get )?(player state|(name|artist|album) of current track|output volume of \(?get volume settings\)?))/) != nil
         }
     }
 

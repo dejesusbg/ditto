@@ -1,0 +1,30 @@
+{
+  "name": "Video editor",
+  "commands": [
+    "video-edit"
+  ],
+  "about": "Put video clips together, cut the silences, write captions, make it vertical",
+  "website": "https://github.com/dejesusbg/ditto",
+  "license": "MIT",
+  "words": [
+    "video",
+    "videos",
+    "clip",
+    "clips",
+    "caption",
+    "captions",
+    "subtitles",
+    "silence",
+    "silences",
+    "pause",
+    "pauses",
+    "recording",
+    "recordings",
+    "subtitulos",
+    "silencios",
+    "pausas"
+  ],
+  "writes": [
+    "-o"
+  ]
+}

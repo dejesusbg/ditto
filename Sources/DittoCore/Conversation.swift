@@ -10,9 +10,16 @@ public final class Conversation: @unchecked Sendable {
 
     struct Turn {
         let id = UUID()
+        let request: String
         var lines: [String]
         var at: Date
         var over = false
+        /// What it did to files. nil = that can't be told exactly.
+        var changes: Changes? = Changes()
+        /// It did something else too, like changing a setting.
+        var didMore = false
+        var isUndone = false
+        var canUndo: Bool { !isUndone && changes?.isEmpty == false }
     }
 
     private let lock = NSLock()
@@ -23,7 +30,7 @@ public final class Conversation: @unchecked Sendable {
     public init(keep: Int = 5, minutes: Double = 10) { (self.keep, self.minutes) = (keep, minutes) }
 
     func start(_ request: String, at now: Date = Date()) -> UUID {
-        let turn = Turn(lines: ["The user said: \"\(request)\""], at: now)
+        let turn = Turn(request: request, lines: ["The user said: \"\(request)\""], at: now)
         lock.withLock {
             turns.append(turn)
             if turns.count > 20 { turns.removeFirst() }
@@ -49,8 +56,41 @@ public final class Conversation: @unchecked Sendable {
             turns[i].lines.append(line)
             turns[i].at = now
             turns[i].over = over
+            if case .ran(let command) = event, !Changes.isAll(of: command), Sight.bare(command) == nil { turns[i].didMore = true }
         }
     }
+
+    // MARK: Undo
+
+    func changed(_ changes: Changes?, by id: UUID) {
+        lock.withLock {
+            guard let i = turns.firstIndex(where: { $0.id == id }) else { return }
+            guard var new = changes else { turns[i].changes = nil; return }
+            // Two requests can work in the same folder at once. What the other did since this command started isn't this one's.
+            let others = Set(turns.filter { $0.id != id && $0.at >= turns[i].at }.flatMap { ($0.changes?.moved ?? []) + ($0.changes?.made ?? []) })
+            new.moved.removeAll(where: others.contains)
+            new.made.removeAll(where: others.contains)
+            if new.isEmpty { turns[i].didMore = true }  // it must have done something
+            turns[i].changes?.add(new)
+        }
+    }
+
+    /// The newest request that did something, if files are `all` it changed. Otherwise the newest that changed any.
+    func toUndo(all: Bool, at now: Date = Date()) -> (id: UUID, changes: Changes)? {
+        let last = lock.withLock {
+            turns.filter { $0.over && !$0.isUndone && now.timeIntervalSince($0.at) < minutes * 60 && ($0.canUndo || all && ($0.didMore || $0.changes == nil)) }.max { $0.at < $1.at }
+        }
+        guard let last, last.canUndo, let changes = last.changes, !all || !last.didMore else { return nil }
+        return (last.id, changes)
+    }
+
+    /// Neither the request nor its undoing is what the next "undo that" is about.
+    func undid(_ id: UUID, by own: UUID) {
+        lock.withLock { for i in turns.indices where [id, own].contains(turns[i].id) { turns[i].isUndone = true } }
+    }
+
+    /// What was asked just before.
+    var last: String? { lock.withLock { turns.last?.request } }
 
     public func clear() { lock.withLock { turns = [] } }
 
@@ -62,7 +102,8 @@ public final class Conversation: @unchecked Sendable {
             let ago = Int(now.timeIntervalSince(turn.at) / 60)
             // What was asked, and how it ended: the middle of a long job isn't worth its length.
             let lines = turn.lines.count > 9 ? [turn.lines[0], "…"] + turn.lines.suffix(7) : turn.lines
-            return (["\(ago < 1 ? "Just now" : "\(ago) min ago"):"] + lines + (turn.over ? [] : ["(You're still working on this one.)"])).joined(separator: "\n")
+            return (["\(ago < 1 ? "Just now" : "\(ago) min ago"):"] + lines + (turn.over ? [] : ["(You're still working on this one.)"])
+                + (turn.over && turn.canUndo ? ["(To put its files back exactly as they were, run `ditto-cli undo`, alone.)"] : [])).joined(separator: "\n")
         }.joined(separator: "\n\n")
     }
 }
@@ -73,11 +114,22 @@ public enum Answer: Sendable, Equatable {
     /// In their own words.
     case said(String)
 
+    private static func plain(_ text: String) -> String {
+        text.lowercased().folding(options: .diacriticInsensitive, locale: nil)
+            .split(whereSeparator: { !$0.isLetter && $0 != "'" && $0 != "’" }).joined(separator: " ").replacingOccurrences(of: "’", with: "'")
+    }
+
+    /// "Undo that", and nothing more.
+    static func isUndo(_ text: String) -> Bool {
+        // "Oh no, wait, undo that."
+        let words = plain(text).split(separator: " ").drop { ["oh", "no", "wait", "actually", "ok", "okay", "oops", "sorry", "please", "hey", "ay", "espera", "perdón", "perdon"].contains($0) }
+        return ["undo", "undo that", "undo it", "undo this", "undo that please", "put it back", "put them back", "put that back", "put everything back",
+         "deshacer", "deshazlo", "deshaz eso", "deshaz esto"].contains(words.joined(separator: " "))
+    }
+
     /// Only a plain yes or no counts as one. Anything longer goes to the model.
     public init(spoken text: String) {
-        let plain = text.lowercased().folding(options: .diacriticInsensitive, locale: nil)
-            .split(whereSeparator: { !$0.isLetter && $0 != "'" && $0 != "’" }).joined(separator: " ").replacingOccurrences(of: "’", with: "'")
-        switch plain {
+        switch Self.plain(text) {
         case "yes", "yeah", "yep", "yes please", "sure", "ok", "okay", "do it", "yes do it", "go ahead", "si", "si por favor", "dale", "claro", "hazlo", "si hazlo": self = .yes
         case "no", "nope", "no thanks", "don't", "don't do it", "cancel", "never mind", "no gracias", "cancela", "no lo hagas", "dejalo": self = .no
         default: self = .said(text)

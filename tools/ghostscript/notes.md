@@ -1,2 +1,2 @@
-- Compress: `gs -sDEVICE=pdfwrite -dPDFSETTINGS=/ebook -dNOPAUSE -dBATCH -dQUIET -sOutputFile=out.pdf in.pdf`. `/screen` is smaller and rougher, `/printer` is larger and finer.
-- Compare sizes afterwards. If the new file isn't smaller, remove the new one and say it was already compressed.
+- Compress, and keep the result only if it's smaller: `t=$(mktemp -d)/a.pdf; gs -sDEVICE=pdfwrite -dPDFSETTINGS=/ebook -dNOPAUSE -dBATCH -dQUIET -sOutputFile="$t" in.pdf && [ $(stat -f%z "$t") -lt $(stat -f%z in.pdf) ] && mv -n "$t" "in (small).pdf"`. `/screen` is smaller and rougher, `/printer` is larger and finer.
+- If it stops at the comparison, SAY the PDF was already as small as it gets.

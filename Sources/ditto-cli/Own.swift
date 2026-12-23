@@ -10,7 +10,7 @@ struct Own {
     let store = SetupStore()
     /// Run by a request, so there's nobody at this terminal.
     static let inRequest = ProcessInfo.processInfo.environment["DITTO"] != nil
-    static let words: Set = ["status", "model", "effort", "language", "hearing", "names", "key", "update", "updates", "version", "tools", "rate", "forget", "remove-data", "help"]
+    static let words: Set = ["status", "model", "effort", "language", "hearing", "names", "key", "update", "updates", "version", "tools", "rate", "forget", "remove-data", "video", "help"]
     static let help = """
         ditto-cli "what you'd say"               do it (--plan shows the first command and runs nothing)
         ditto-cli status                         what's chosen now
@@ -27,6 +27,8 @@ struct Own {
         ditto-cli tools setup <name> [choice]    set it up again, or change where it's used
         ditto-cli tools remove <name>            forget its setup (it stays installed)
         ditto-cli tools check <folder>           check an entry you're writing
+        ditto-cli video <clips…> [--cut-silence] [--captions] [--vertical] [--play] -o <new file>
+                                                 put clips together, cut the silences, write captions
         ditto-cli update                         look for a new version now
         ditto-cli updates <on|off>               whether Ditto updates itself
         ditto-cli version
@@ -58,6 +60,7 @@ struct Own {
             case "remove" where names.remove(name): print("Forgot \(name)")
             default: throw Wrong("Usage: ditto-cli names [add|remove <name>]")
             }
+        case "video": try await video(rest)
         case "key":
             guard let word = rest.first else { print("Now: \(settings.talkKey.name)"); return }
             guard let key = TalkKey(rawValue: word.lowercased()) else { throw Wrong("It can be: \(TalkKey.allCases.map(\.rawValue).joined(separator: ", "))") }
@@ -151,6 +154,30 @@ struct Own {
     static func match(_ word: String, in models: [Provider.Model]) -> Provider.Model? {
         models.first { $0.id.lowercased() == word || $0.name.lowercased() == word }
             ?? models.first { $0.id.lowercased().contains(word) || $0.name.lowercased().contains(word) }
+    }
+
+    // MARK: Video
+
+    private func video(_ args: [String]) async throws {
+        var args = args, file: URL?
+        func here(_ name: String) -> URL { URL(filePath: (name as NSString).expandingTildeInPath) }
+        if let i = args.firstIndex(of: "-o"), args.indices.contains(i + 1) { file = here(args[i + 1]); args.removeSubrange(i...i + 1) }
+        let flags = Set(args.filter { $0.hasPrefix("--") }), clips = args.filter { !$0.hasPrefix("--") }
+        guard let file, !clips.isEmpty, flags.isSubset(of: ["--cut-silence", "--captions", "--vertical", "--play"]) else {
+            throw Wrong("It takes: <clips…> [--cut-silence] [--captions] [--vertical] [--play] -o <new file.mp4>")
+        }
+        var film = Film(clips.map(here))
+        (film.cutsSilence, film.captions, film.vertical) = (flags.contains("--cut-silence"), flags.contains("--captions"), flags.contains("--vertical"))
+        let whisper = Whisper(), place = film.captions ? settings.whisper(in: path) : nil
+        if let place { whisper.wake(place) }
+        print(try await film.save(to: file, locale: settings.locale, whisper: place == nil ? nil : whisper, names: Names().worthHearing(in: Toolbox.scan(path: path))))
+        if flags.contains("--play") {
+            let file = Shell.quote(file.standardizedFileURL.path)
+            let script = #"on run {f}"# + "\n" + #"tell application "QuickTime Player""# + "\nactivate\nset d to open (POSIX file f)\npresent d\nplay d\nend tell\nend run"
+            // Without permission for QuickTime it still opens.
+            let played = try await Shell(path: path, timeout: 20).run("osascript -e \(Shell.quote(script)) \(file) || open \(file)")
+            print(played.ok ? "Playing it now" : "It couldn't be played")
+        }
     }
 
     // MARK: Hearing

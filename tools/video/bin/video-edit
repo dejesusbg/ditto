@@ -1,0 +1,3 @@
+#!/bin/zsh
+# Puts clips together, cuts the silences and writes captions, all on this Mac: video-edit a.mov b.mov --cut-silence --captions -o new.mp4
+exec ditto-cli video "$@"

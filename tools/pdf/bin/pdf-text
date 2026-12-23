@@ -1,0 +1,15 @@
+#!/bin/zsh
+# What PDFs say, with the file's name before each line, so grep finds the file: pdf-text *.pdf
+[[ $# -ge 1 && $1 != -* ]] || { print -u2 'Usage: pdf-text <file.pdf> …'; exit 2 }
+# osascript runs outside Ditto's sandbox, so a private file has to be stopped here.
+for file in "$@"; do : < "$file" || exit 1; done
+exec /usr/bin/osascript -l JavaScript - "$@" <<'EOF'
+ObjC.import('PDFKit')
+function run(names) {
+  return names.map(name => {
+    const file = $.PDFDocument.alloc.initWithURL($.NSURL.fileURLWithPath(name))
+    const lines = file.isNil() ? ['(not a PDF)'] : (ObjC.unwrap(file.string) || '').split('\n').map(line => line.trim()).filter(Boolean)
+    return (lines.length ? lines : ['(a scan, with no text: LOOK at it)']).map(line => `${name}: ${line}`).join('\n')
+  }).join('\n')
+}
+EOF

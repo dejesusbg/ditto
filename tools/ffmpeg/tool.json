@@ -4,7 +4,7 @@
     "ffmpeg",
     "ffprobe"
   ],
-  "about": "Convert, cut, join and compress video and audio",
+  "about": "Convert, cut, join and compress video and audio. Also puts pictures side by side",
   "website": "https://ffmpeg.org",
   "license": "GPL-2.0-or-later",
   "words": [
@@ -13,7 +13,9 @@
     "gif",
     "audio",
     "mp4",
-    "mp3"
+    "mp3",
+    "side",
+    "lado"
   ],
   "install": {
     "brew": "ffmpeg"

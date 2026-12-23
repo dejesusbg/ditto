@@ -42,6 +42,8 @@ final class Job: Identifiable {
     var state: State { didSet { if state != oldValue { since = Date() } } }
     var settled = ""
     var guess = ""
+    /// What the user said, which stays up until there's something to say about it.
+    var said = ""
     var level = 0.0
     /// The choice whose key is down, and the one that was made.
     var holding: Int?
@@ -50,7 +52,7 @@ final class Job: Identifiable {
     @ObservationIgnored fileprivate(set) var report = Report()
     @ObservationIgnored var since = Date()
     @ObservationIgnored var task: Task<Void, Never>?
-    @ObservationIgnored var session: ModelSession?
+    @ObservationIgnored var session: HeadStart?
     @ObservationIgnored var provider = Provider.claude
     /// Something only the user can fix, noticed while a command ran.
     @ObservationIgnored var need: Need?
@@ -99,6 +101,7 @@ final class Job: Identifiable {
     fileprivate func reply(_ words: Answer) {
         guard let answer else { return }
         (self.answer, asked) = (nil, nil)
+        if case .said(let words) = words { said = words } else { said = "" }
         if words != .no { state = .processing }
         answer.resume(returning: words)
     }
@@ -122,7 +125,7 @@ final class Job: Identifiable {
     /// Back to the question, as long on screen as it already was.
     fileprivate func askAgain() {
         guard let asked else { return }
-        (state, since, self.asked) = (asked.state, asked.since, nil)
+        (state, since, self.asked, said) = (asked.state, asked.since, nil, "")
     }
 }
 
@@ -471,7 +474,7 @@ final class Jobs {
             return card.state.isOver ? card : nil
         }
         let job = asking ?? practice ?? Job(.listening)
-        (job.settled, job.guess, job.level) = ("", "", 0)
+        (job.settled, job.guess, job.said, job.level) = ("", "", "", 0)
         do {
             try listener.start(format: format, onLevel: { [weak job] level in
                 Task { @MainActor in
@@ -497,8 +500,7 @@ final class Jobs {
             lookAgain()
             let provider = provider
             do {
-                let session = try ModelSession(provider, path: path, model: settings.model(for: provider), effort: settings.effort(for: provider), system: Prompt.system(box))
-                (job.session, job.provider, job.need, job.request) = (session, provider, nil, "")
+                (job.session, job.provider, job.need, job.request) = (HeadStart(try newSession(provider)), provider, nil, "")
             } catch {
                 listener.cancel()
                 show(Self.state(for: error.localizedDescription, from: provider))
@@ -517,6 +519,7 @@ final class Jobs {
         self.listener = nil
         current = nil
         let front = NSWorkspace.shared.frontmostApplication?.localizedName
+        job.said = (job.settled + job.guess).trimmingCharacters(in: .whitespaces)
         job.state = .processing
         let (second, names) = (second, Names().worthHearing(in: box))
         if let asked = job.asked {
@@ -530,13 +533,13 @@ final class Jobs {
             return
         }
         job.task = Task { [weak self] in
-            let text = (try? await listener.finish(second, names: names)) ?? ""
+            let text = (try? await listener.finish(second, names: names, early: { [weak self] in await self?.begin(job, $0, front: front) ?? false })) ?? ""
             guard !text.isEmpty else {
                 job.session?.close()
                 self?.finish(job, .error("Didn’t catch that. Try again."))
                 return
             }
-            job.request = text
+            (job.request, job.said) = (text, text)
             await self?.run(job, front: front)
         }
     }
@@ -553,12 +556,25 @@ final class Jobs {
 
     // MARK: Doing
 
+    private var runner: Runner { Runner(box: box, shell: Shell(path: path), talk: talk) }
+
+    private func newSession(_ provider: Provider) throws -> ModelSession {
+        try ModelSession(provider, path: path, model: settings.model(for: provider), effort: settings.effort(for: provider), system: Prompt.system(box))
+    }
+
+    /// Whisper is still listening. The model can start on Apple's words, unless Ditto knows them well enough to go ahead
+    /// (not with a number: fifteen and fifty sound alike).
+    private func begin(_ job: Job, _ text: String, front: String?) async -> Bool {
+        if runner.proven(text) != nil, !text.contains(where: \.isNumber) { return true }
+        if job.provider == .claude, let spare = try? newSession(job.provider) { job.session?.begin(await runner.opening(text, frontApp: front), spare: spare) }
+        return false
+    }
+
     private func run(_ job: Job, front: String?) async {
         guard let session = job.session else { return }
         let provider = job.provider
         (job.report.provider, job.report.model) = (provider.name, settings.model(for: provider) ?? provider.cheapest)
         (job.report.effort, job.report.language) = (settings.effort(for: provider) ?? Provider.lowest, settings.localeName + (settings.whisper(in: path) == nil ? "" : " with Whisper"))
-        let runner = Runner(box: box, shell: Shell(path: path), talk: talk)
         let outcome = await runner.run(job.request, session: session, frontApp: front, onEvent: { [weak self] event in
             await self?.heard(event, from: job)
         }, ask: { [weak self] question, command in
@@ -595,12 +611,25 @@ final class Jobs {
 
     private func heard(_ event: Runner.Event, from job: Job) {
         switch event {
-        case .status(let s): if !job.state.isOver { job.state = .working(s) }
+        case .status(let s): if !job.state.isOver { (job.state, job.said) = (.working(s), "") }
         case .output(let out):
             job.report.ended(out.code)
             job.need = Blocked(out).map(Need.init) ?? (out.ok ? nil : job.need)
         case .command(let command): job.report.ran(command)
+        case .another(let words): start(words)
         }
+    }
+
+    /// Something else that was said while a question waited. It gets a pill of its own, and the question stays.
+    private func start(_ request: String) {
+        lookAgain()
+        let provider = provider, front = NSWorkspace.shared.frontmostApplication?.localizedName
+        do {
+            let session = HeadStart(try newSession(provider))
+            let job = show(.processing)
+            (job.session, job.provider, job.request, job.said) = (session, provider, request, request)
+            job.task = Task { [weak self] in await self?.run(job, front: front) }
+        } catch { show(Self.state(for: error.localizedDescription, from: provider)) }
     }
 
     private func ask(_ job: Job, _ question: String, _ command: String?) async -> Answer {
@@ -614,7 +643,11 @@ final class Jobs {
     private func finish(_ job: Job, _ state: Job.State) {
         guard !job.state.isOver else { return }
         job.state = state
+        if job.home == nil, !state.words.isEmpty { shown = (state, Date()) }
     }
+
+    /// What the last request came to, for a tap that brings it back.
+    @ObservationIgnored private var shown: (state: Job.State, at: Date)?
 
     /// What went wrong, as a state the user can act on.
     static func state(for problem: String, from provider: Provider) -> Job.State {
@@ -673,7 +706,9 @@ final class Jobs {
             if read(asking) { asking.reply(.yes) }
             return
         }
-        if let card = list.first(where: \.hasOneButton) {
+        if list.isEmpty, setupJob == nil, let last = shown, Date().timeIntervalSince(last.at) < 600 {
+            show(last.state)
+        } else if let card = list.first(where: \.hasOneButton) {
             if read(card) { act(card, .next) }
         } else if let job = list.last, case .needsAction(let need) = job.state, read(job) { act(job, .open(need.url)) }
     }
@@ -748,6 +783,7 @@ final class Jobs {
             remove(other)
         }
         talk.clear()
+        shown = nil
         do { try Toolbox.removeAll() } catch {
             job.state = .error("Couldn’t remove it all: \(error.localizedDescription)")
             return

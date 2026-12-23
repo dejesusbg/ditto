@@ -1,0 +1,6 @@
+- Everything at once: `video-edit "1 intro.mov" "2 demo.mov" --cut-silence --captions --play -o "video.mp4"`. The clips go in the order they're given. Leave out the options they didn't ask for, and don't use `open`: `--play` does that.
+- `--cut-silence` takes out the pauses (in a screen recording, what moves stays), `--captions` writes what's said on the picture, word by word, `--vertical` makes it 9:16 for a phone, and `--play` plays it full screen when it's done (only if they ask to see, open or play it).
+- One clip is fine too: `video-edit talk.mov --captions -o "talk with captions.mp4"`.
+- Put them in the order of the number in their name, or else the oldest first. If you don't have their names yet, look first with RUN and `ls -tr`. Skip one that's already the result of another edit.
+- It prints how long the new video is and what it cut, which is worth saying. It makes a new file and never changes the clips. It takes about as long as a third of the video.
+- For anything else (a GIF, a smaller file, another format, one exact cut), use ffmpeg.

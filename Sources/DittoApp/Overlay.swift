@@ -122,14 +122,15 @@ struct JobPill: View {
     /// One layout for all four, so the indicator slides and changes instead of being replaced.
     private var voice: some View {
         let isWorking = job.state.isRunning
-        let mode: Indicator.Mode = !isWorking ? .voice : hovered && job.state.words != "" ? .stop : .dots
+        // What was said stays up while Ditto thinks about it, so it's clear what it heard.
+        let hasSpeech = job.state == .transcribing || job.state == .processing && !job.said.isEmpty
+        let mode: Indicator.Mode = !isWorking ? .voice : hovered && (hasSpeech || job.state.words != "") ? .stop : .dots
         return HStack(spacing: Design.pt(12)) {
-            switch job.state {
-            case .transcribing: Transcript(settled: job.settled, guess: job.guess).transition(Self.swap)
-            case .working(let status):
+            if hasSpeech {
+                Transcript(settled: isWorking ? job.said : job.settled, guess: isWorking ? "" : job.guess).transition(Self.swap)
+            } else if case .working(let status) = job.state {
                 line(status).lineLimit(1).truncationMode(.tail).frame(maxWidth: Design.transcript).fixedSize()
                     .contentTransition(.opacity).transition(Self.swap)
-            default: EmptyView()
             }
             HStack(spacing: Design.pt(6)) {
                 if others > 0, case .working = job.state { KeyChip(label: "+\(others)").transition(Self.swap) }
@@ -139,7 +140,7 @@ struct JobPill: View {
                     .accessibilityLabel(isWorking ? "Stop" : "Listening")
             }
         }
-        .padding(.leading, Design.pt(job.state.words.isEmpty && job.state != .transcribing ? 8 : 18))
+        .padding(.leading, Design.pt(job.state.words.isEmpty && !hasSpeech ? 8 : 18))
         .padding(.trailing, Design.pt(8))
         .frame(height: Design.height)
     }

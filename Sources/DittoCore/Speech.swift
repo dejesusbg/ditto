@@ -57,6 +57,29 @@ public enum SpeechText {
         return try await text
     }
 
+    /// Each word and when it's said, for captions.
+    static func words(in sound: [Float], locale: Locale) async throws -> [Film.Word] {
+        let module = SpeechTranscriber(locale: try await prepare(locale), transcriptionOptions: [], reportingOptions: [], attributeOptions: [.audioTimeRange])
+        let analyzer = SpeechAnalyzer(modules: [module])
+        guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module]), format.sampleRate == Sound.rate, format.commonFormat == .pcmFormatInt16,
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(sound.count)) else { return [] }
+        buffer.frameLength = buffer.frameCapacity
+        for (i, s) in sound.enumerated() { buffer.int16ChannelData![0][i] = Int16(max(-1, min(1, s)) * 32767) }
+        async let found = {
+            var words: [Film.Word] = []
+            for try await result in module.results {
+                for run in result.text.runs {
+                    guard let time = run.audioTimeRange else { continue }
+                    let text = String(result.text[run.range].characters).trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !text.isEmpty { words.append(.init(text: text, start: time.start.seconds, end: time.end.seconds)) }
+                }
+            }
+            return words
+        }()
+        if let end = try await analyzer.analyzeSequence(AsyncStream { $0.yield(AnalyzerInput(buffer: buffer)); $0.finish() }) { try await analyzer.finalizeAndFinish(through: end) } else { await analyzer.cancelAndFinishNow() }
+        return try await found
+    }
+
     static func collect(_ module: SpeechTranscriber, onPartial: (@Sendable (_ settled: String, _ guess: String) -> Void)? = nil) async throws -> String {
         var settled = ""
         for try await result in module.results {
@@ -139,8 +162,9 @@ public final class Listener: @unchecked Sendable {
         }
     }
 
-    /// The words that count: Whisper's if it's there, and Apple's otherwise.
-    public func finish(_ whisper: Whisper? = nil, names: [String] = []) async throws -> String {
+    /// The words that count: Whisper's if it's there, and Apple's otherwise. `early` gets Apple's while Whisper is still
+    /// listening, and says whether they're enough.
+    public func finish(_ whisper: Whisper? = nil, names: [String] = [], early: @Sendable (String) async -> Bool = { _ in false }) async throws -> String {
         // The microphone delivers a tenth of a second at a time, and people let go on the last syllable.
         try? await Task.sleep(for: .milliseconds(120))
         stopMicrophone()
@@ -150,7 +174,10 @@ public final class Listener: @unchecked Sendable {
         let first = try await text?.value ?? ""
         // On silence Whisper makes something up, and Apple's doesn't.
         guard !first.isEmpty else { return "" }
-        return Whisper.pick(first, await second)
+        if whisper != nil, await early(first) { return first }
+        let last = Whisper.pick(first, await second)
+        // The same words, whatever the capitals: then what `early` started with them still counts.
+        return Recipes.shape(first) == Recipes.shape(last) ? first : last
     }
 
     public func cancel() {

@@ -65,6 +65,14 @@ import Testing
         #expect(try await shell.run("echo hi; echo no >&2; exit 3") == .init(code: 3, text: "hi\nno"))
     }
 
+    @Test func patternsFindNamesInCapitalsToo() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "ditto-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        for name in ["uber.pdf", "HOTEL.PDF", "map.png"] { try Data().write(to: dir.appending(path: name)) }
+        #expect(try await shell.run("cd '\(dir.path)' && echo *.pdf", sandbox: nil, replaces: false).text == "HOTEL.PDF uber.pdf")
+    }
+
     @Test func timeoutStopsTheChildrenToo() async throws {
         var quick = shell
         quick.timeout = 0.5
@@ -75,6 +83,17 @@ import Testing
         try await Task.sleep(for: .seconds(0.3))
         let left = try await shell.run("ps -axo command | grep -c '[s]leep 9; echo \(mark)'")
         #expect(left.text == "0")
+    }
+
+    @Test func stoppedInTheMomentBeforeItBegins() async throws {
+        let mark = temporary("stopped").appending(path: "mark").path
+        let task = Task {
+            while !Task.isCancelled { await Task.yield() }
+            _ = try await shell.run("sleep 1; touch '\(mark)'")
+        }
+        task.cancel()
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(!FileManager.default.fileExists(atPath: mark))
     }
 
     @Test func aBackgroundChildDoesntHoldItOpen() async throws {
@@ -96,12 +115,102 @@ final class FakeSession: Session, @unchecked Sendable {
 }
 
 @Suite struct RunnerTests {
+    @Test func somethingElseLeavesTheQuestionWaiting() async {
+        let asked = AskedOnce(), others = AskedOnce()
+        let s = FakeSession(["ASK: Print it? | x\necho hi", "APART:"])
+        let end = await runner().run("print it", session: s, onEvent: { if case .another(let words) = $0 { await others.add(words) } },
+                                     ask: { q, _ in await asked.add(q); return await asked.all.count == 1 ? .said("skip this song") : .yes })
+        #expect(end == .done("Done"))
+        #expect(await others.all == ["skip this song"])
+        #expect(await asked.all == ["Print it? | x", "Print it? | x"])
+        #expect(s.heard.count == 2 && s.heard[1].contains("APART"))
+    }
+
+    @Test func somethingElseLeavesAnOpenQuestionToo() async {
+        let asked = AskedOnce(), others = AskedOnce()
+        let s = FakeSession(["SAY: Which Laura?", "APART:", "SAY: Laura Ruiz it is"])
+        let end = await runner().run("which one is it", session: s, onEvent: { if case .another(let words) = $0 { await others.add(words) } },
+                                     ask: { q, _ in await asked.add(q); return .said(await asked.all.count == 1 ? "skip this song" : "Ruiz") })
+        #expect(end == .answer("Laura Ruiz it is"))
+        #expect(await others.all == ["skip this song"] && s.heard.last?.contains("Ruiz") == true)
+    }
+
+    @Test func theSameQuestionIsntAskedTwice() async {
+        let asked = AskedOnce(), s = FakeSession(["SAY: Which time zone?", "SAY: Which time zone?", "LAST: Set\necho hi"])
+        #expect(await runner().run("remind me at six", session: s, ask: { q, _ in await asked.add(q); return .said("yes") }) == .done("Set"))
+        #expect(await asked.all.count == 1 && s.heard[2].contains("they said: yes"))
+    }
+
+    @Test func aShortAnswerIsAnAnswer() async {
+        let asked = AskedOnce(), s = FakeSession(["SAY: What's your address?", "APART:", "CANT: no address"])
+        #expect(await runner().run("get me a car", session: s, ask: { q, _ in await asked.add(q); return .said("yes") }) == .cant("no address"))
+        #expect(await asked.all.count == 1 && s.heard[2].contains("about your question"))
+        for (said, changes) in [("actually, say I'm ten minutes late", true), ("Tomorrow instead", true), ("make it ten minutes late", true), ("mejor dile que llego tarde", true), ("skip this song", false), ("what's the weather in Lima", false)] { #expect(Recipes.changes(said) == changes, "\(said)") }
+        // Changing a message isn't a second message.
+        let texts = AskedOnce(), t = FakeSession(["ASK: Send it? | on my way\necho on my way", "APART:", "ASK: Send it? | late\necho late"])
+        #expect(await runner().run("text them", session: t, ask: { q, _ in await texts.add(q); return await texts.all.count == 1 ? .said("no, say I'm late instead") : .yes }) == .done("Done"))
+        #expect(await texts.all.count == 2 && t.heard[2].contains("about your question"))
+    }
+
+    @Test func theRestIsDoneAfterAYes() async {
+        for (request, turns) in [("text mom and remind me to call her", 2), ("text mom happy birthday", 1)] {
+            let s = FakeSession(["ASK: Send it? | to Mom\necho sent", "LAST: Reminder set\necho set"])
+            #expect(await runner().run(request, session: s, ask: { _, _ in .yes }) == .done(turns == 2 ? "Reminder set" : "Done"))
+            #expect(s.heard.count == turns)
+        }
+    }
+
+    @Test func skippingASongLeavesTheQuestion() async {
+        let asked = AskedOnce(), s = FakeSession(["ASK: Send it? | to Mom\necho sent"]), apart = AskedOnce()
+        var r = runner()
+        r.open = { ["Spotify"] }
+        let out = await r.run("text mom", session: s, onEvent: { if case .another(let words) = $0 { await apart.add(words) } }, ask: { q, _ in await asked.add(q); return await asked.all.count == 1 ? .said("skip this song") : .yes })
+        #expect(out == .done("Done"))
+        #expect(await apart.all == ["skip this song"])
+        #expect(await asked.all.count == 2 && s.heard.count == 1)
+    }
+
+    @Test func aQuestionAndItsCommandAgree() {
+        for lie in ["osascript -e 'tell application \"Messages\" to get name of every service'", "open -g 'whatsapp://'", "osascript -e 'tell application \"Mail\" to activate'", "open -g sms:"] { #expect(Guard.onlyOpens(lie), "\(lie)") }
+        for fine in ["osascript -e 'tell application \"Messages\" to send \"hi\" to buddy \"x\"'", "open -g 'sms:+57300&body=hi'", "open 'uber://?action=setPickup'", "osascript <<'EOF'\ntell application \"Notes\"\nget name of note 1\ndelete note 1\nend tell\nEOF", "trash a.txt", "open -a Safari", "osascript -e 'tell application \"Finder\" to get (delete every item of folder \"x\")'"] { #expect(!Guard.onlyOpens(fine), "\(fine)") }
+    }
+
+    @Test func questionsWaitForAnAnswer() {
+        for yes in ["Which Laura?", "Which address is home? I'll open Uber there.", "¿Cuál es? Hay dos."] { #expect(Reply.isQuestion(yes), "\(yes)") }
+        for no in ["Where Is My Mind? by Pixies", "“Who Is It?” by Björk", "It's 5.", "Done. Want more"] { #expect(!Reply.isQuestion(no), "\(no)") }
+    }
+
+    @Test func aYesIsForSomethingThatGetsDone() async {
+        let asked = AskedOnce(), s = FakeSession(["ASK: Delete the old ones? | in Files\nls /tmp", "CANT: no"])
+        #expect(await runner().run("delete the old ones", session: s, ask: { q, _ in await asked.add(q); return .yes }) == .cant("no"))
+        #expect(await asked.all.isEmpty && s.heard[1].contains("only looks"))
+    }
+
+    @Test func codeWordsArentAnAnswer() {
+        #expect(Reply.parse("SAY: APART:") == .apart && Reply.parse("APART:") == .apart && Reply.parse("APART") == .apart)
+        #expect(Reply.cant("Command execution is unavailable here.").givesUp && !Reply.cant("The Uber app is unavailable in your country").givesUp)
+    }
+
+    @Test func nothingWaitsWithoutAQuestion() async {
+        let others = AskedOnce(), s = FakeSession(["APART:", "SAY: hello"])
+        #expect(await runner().run("say hello", session: s, onEvent: { if case .another(let words) = $0 { await others.add(words) } }, ask: { _, _ in .no }) == .answer("hello"))
+        #expect(await others.all.isEmpty && s.heard.last?.contains("wasn't one of the forms") == true)
+    }
+
     @Test func neverAsksAboutACommandThatCantRun() async {
         let asked = AskedOnce()
         let s = FakeSession(["ASK: Say it? | x\necho 'I'll be late'", "ASK: Say it? | x\necho \"I'll be late\""])
         #expect(await runner().run("say it", session: s, ask: { _, c in await asked.add(c ?? ""); return .yes }) == .done("Done"))
         #expect(await asked.all == ["echo \"I'll be late\""])
         #expect(s.heard.last?.contains("can't read that command") == true)
+    }
+
+    /// A stray word above the command, a program that isn't here, or AppleScript that can't be read.
+    @Test(arguments: ["1\ntrash a.png", "nosuchtool send x", "osascript -e 'if x then return 1 else return 2'"])
+    func neverAsksAboutASlip(_ slip: String) async {
+        let s = FakeSession(["ASK: Do it? | x\n" + slip, "SAY: Sorry"])
+        #expect(await runner().run("do it", session: s, ask: { _, _ in Issue.record("asked"); return .no }) == .answer("Sorry"))
+        #expect(s.heard.last?.hasPrefix("Not run:") == true)
     }
 
     private actor AskedOnce { var all: [String] = []; func add(_ c: String) { all.append(c) } }
@@ -190,8 +299,8 @@ final class FakeSession: Session, @unchecked Sendable {
         }
         // The follow-up isn't saved; the request it followed is.
         #expect(r.recipes.all().map(\.request) == ["weather today"])
-        _ = await r.run("dark mode on", session: FakeSession(["LAST: Dark mode is on (new)\necho dark"]), ask: { _, _ in .no })
-        #expect(r.recipes.all().map(\.request) == ["weather today", "dark mode on"])
+        _ = await r.run("night light on", session: FakeSession(["LAST: Dark mode is on (new)\necho dark"]), ask: { _, _ in .no })
+        #expect(r.recipes.all().map(\.request) == ["weather today", "night light on"])
     }
 
     @Test func aQuestionWaitsForTheAnswerInTheSameSession() async {

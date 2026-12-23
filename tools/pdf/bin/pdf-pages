@@ -1,0 +1,30 @@
+#!/bin/zsh
+# Makes a new PDF out of others, some of their pages, or pictures, with macOS's own PDFKit: pdf-pages a.pdf "b.pdf:1-2,5" photo.jpg -o new.pdf
+setopt extendedglob
+new=$@[-1]
+[[ $# -ge 3 && $@[-2] == -o && $1 != -* ]] || { print -u2 'Usage: pdf-pages <file>[:pages] … -o <new.pdf>'; exit 2 }
+[[ ! -e $new ]] || { print -u2 "$new is already there"; exit 1 }
+# osascript runs outside Ditto's sandbox, so a private file has to be stopped here.
+for file in "$@[1,-3]"; do : < "${file%:[0-9,-]##}" || exit 1; done
+exec /usr/bin/osascript -l JavaScript - "$new" "$@[1,-3]" <<'EOF'
+ObjC.import('AppKit'); ObjC.import('PDFKit')
+function run([to, ...names]) {
+  const made = $.PDFDocument.alloc.init, add = page => made.insertPageAtIndex(page, made.pageCount)
+  for (const name of names) {
+    const [, file, picked] = name.match(/^(.*?)(?::([\d,-]+))?$/), from = $.PDFDocument.alloc.initWithURL($.NSURL.fileURLWithPath(file))
+    if (from.isNil()) {
+      const picture = $.NSImage.alloc.initWithContentsOfFile(file)
+      if (picture.isNil()) throw new Error(`can't open ${file} as a PDF or a picture`)
+      add($.PDFPage.alloc.initWithImage(picture))
+      continue
+    }
+    for (const part of (picked || '1-').split(',')) {
+      const [first, last = first] = part.split('-'), end = last === '' ? from.pageCount : +last
+      if (!+first || end > from.pageCount) throw new Error(`${file} has ${from.pageCount} pages`)
+      for (let n = +first; n <= end; n++) add(from.pageAtIndex(n - 1).copy)
+    }
+  }
+  if (!made.writeToFile(to)) throw new Error(`can't write ${to}`)
+  return `${made.pageCount} page${made.pageCount == 1 ? '' : 's'}`
+}
+EOF

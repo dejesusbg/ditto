@@ -24,6 +24,40 @@ public enum SessionError: LocalizedError {
     }
 }
 
+/// Starts on the words Apple heard while Whisper listens again. If they turn out right, the answer is already on its
+/// way. If not, nobody reads it, and a second session gets the right ones. Either way nothing runs before that.
+public final class HeadStart: Session, @unchecked Sendable {
+    private let lock = NSLock()
+    private var session: any Session
+    private var early: (text: String, reply: Task<String, Error>, spare: any Session)?
+    public var speaksTooSoon: Bool { lock.withLock { session.speaksTooSoon } }
+
+    public init(_ session: any Session) { self.session = session }
+
+    public func begin(_ text: String, spare: any Session) {
+        lock.withLock { early = (text, Task { [session] in try await session.ask(text) }, spare) }
+    }
+
+    public func ask(_ text: String, seeing pictures: [Picture]) async throws -> String {
+        let (session, reply) = lock.withLock { () -> (any Session, Task<String, Error>?) in
+            defer { early = nil }
+            guard let early else { return (session, nil) }
+            if early.text == text, pictures.isEmpty { early.spare.close(); return (session, early.reply) }
+            session.close()
+            session = early.spare
+            return (session, nil)
+        }
+        guard let reply else { return try await session.ask(text, seeing: pictures) }
+        return try await withTaskCancellationHandler { try await reply.value } onCancel: { reply.cancel() }
+    }
+
+    public func close() {
+        let (session, spare) = lock.withLock { (self.session, early?.spare) }
+        session.close()
+        spare?.close()
+    }
+}
+
 /// One of the user's own CLIs, started ahead of time and left waiting for its first message, so a
 /// request doesn't pay for the CLI's startup. It only writes commands, and Ditto runs them.
 public final class ModelSession: Session, @unchecked Sendable {

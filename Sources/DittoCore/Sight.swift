@@ -14,7 +14,7 @@ public struct Picture: Sendable, Equatable {
 struct Sight: Sendable {
     /// Longest side. What's in a design or a scan can still be read, and it costs little.
     static let side = 1280
-    static let most = 4
+    static let most = 8
 
     var pictures: [Picture] = []
     /// What each one is, and the text of documents.
@@ -31,7 +31,9 @@ struct Sight: Sendable {
         for line in text.split(separator: "\n") {
             let line = line.trimmingCharacters(in: .whitespaces)
             let quoted = line.matches(of: /"([^"]+)"|'([^']+)'/).compactMap { ($0.1 ?? $0.2).map(String.init) }
-            for name in [line] + quoted + line.split(separator: " ").map(String.init) {
+            // `echo a b` prints both on one line, and names have spaces too: a path starts at each " /".
+            let apart = line.replacing(/\ (?=~?\/)/, with: "\n").split(separator: "\n").map(String.init)
+            for name in [line] + quoted + apart + line.split(separator: " ").map(String.init) {
                 guard name.count < 1024, name.contains("/") || name.contains(".") else { continue }
                 let path = Sandbox.real(name.hasPrefix("~/") ? NSString(string: name).expandingTildeInPath : name.hasPrefix("/") ? name : folder.appending(path: name).path)
                 var isFolder: ObjCBool = false
@@ -51,7 +53,7 @@ struct Sight: Sendable {
         return !found.isEmpty && found.count == lines.count ? found : nil
     }
 
-    /// Opens up to four of them. Private files stay closed here too, wherever a link leads.
+    /// Opens up to eight of them. Private files stay closed here too, wherever a link leads.
     static func at(_ files: [URL], shell: Shell) async -> Sight {
         var sight = Sight()
         for (n, file) in files.prefix(most).enumerated() {
@@ -77,6 +79,8 @@ struct Sight: Sendable {
             } else { sight.words += "\(name): Ditto can't show this kind of file.\n" }
         }
         if files.count > most { sight.words += "There were \(files.count). These are the first \(most).\n" }
+        // It asks for eight at a time, and would answer as if those were all.
+        if files.count >= most { sight.words += "If there are others, LOOK at them too before you answer or change anything.\n" }
         return sight
     }
 

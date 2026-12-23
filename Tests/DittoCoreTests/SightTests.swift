@@ -25,6 +25,8 @@ import Testing
             ("{\"name\":\"Card\",\"id\":\"73:130\",\"width\":640,\"saved\":\"\(one.path)\"}", [one]),
             ("Saved to \(two.path)", [two]),
             ("c.png", [two]),
+            // What `echo` makes of two paths.
+            ("\(one.path) \(two.path)", [one, two]),
             ("1.5 MB in \(folder.path)/folder.d and \(folder.path)/gone.png", []),
         ]
         for (text, expected) in cases { #expect(Sight.files(in: text, folder: folder) == expected, "\(text)") }

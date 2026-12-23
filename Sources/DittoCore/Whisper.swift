@@ -15,6 +15,8 @@ public final class Whisper: @unchecked Sendable {
         var text: String
         /// How well the text can be compressed. Above 2.4, it's repeating itself.
         var repeats: Double
+        /// When each word is said, if that was asked for.
+        var words: [Film.Word] = []
     }
 
     /// `mlx_whisper` with a large-v3-turbo model. The smaller models are no better than Apple's.
@@ -39,8 +41,8 @@ public final class Whisper: @unchecked Sendable {
         import mlx.core as mx, mlx_whisper, numpy as np
         from mlx_whisper.transcribe import ModelHolder
         model = sys.argv[1]
-        def hear(sound, language=None, prompt=None):
-            return mlx_whisper.transcribe(sound, path_or_hf_repo=model, language=language, initial_prompt=prompt, condition_on_previous_text=False, temperature=(0.0, 0.4))
+        def hear(sound, language=None, prompt=None, words=False):
+            return mlx_whisper.transcribe(sound, path_or_hf_repo=model, language=language, initial_prompt=prompt, condition_on_previous_text=False, temperature=(0.0, 0.4), word_timestamps=words)
         ModelHolder.get_model(model, mx.float16)
         # The first one is always slower. With time to spare, that's a second of silence.
         if not select.select([sys.stdin], [], [], 0)[0]: hear(np.zeros(16000, np.float32), "en")
@@ -48,8 +50,9 @@ public final class Whisper: @unchecked Sendable {
             ask = json.loads(line)
             sound = np.frombuffer(sys.stdin.buffer.read(ask["bytes"]), np.float32)
             try:
-                heard = hear(sound, ask.get("language"), ask.get("prompt"))
-                answer = {"text": heard["text"], "repeats": max([s["compression_ratio"] for s in heard["segments"]], default=0)}
+                heard = hear(sound, ask.get("language"), ask.get("prompt"), ask.get("words", False))
+                answer = {"text": heard["text"], "repeats": max([s["compression_ratio"] for s in heard["segments"]], default=0),
+                          "words": [{"text": w["word"].strip(), "start": float(w["start"]), "end": float(w["end"])} for s in heard["segments"] for w in s.get("words", [])]}
             except Exception as error: answer = {"text": "", "repeats": 0, "error": str(error)}
             answers.write(json.dumps({"id": ask["id"], **answer}) + "\\n")
             answers.flush()
@@ -92,7 +95,7 @@ public final class Whisper: @unchecked Sendable {
     }
 
     /// What was said, or nil if it isn't running or takes too long. `sound` is 16 kHz.
-    func hear(_ sound: [Float], language: String?, names: [String], within limit: Duration = .seconds(4)) async -> Heard? {
+    func hear(_ sound: [Float], language: String?, names: [String], words: Bool = false, within limit: Duration = .seconds(4)) async -> Heard? {
         stayAwake()
         let id = lock.withLock { count += 1; return count }
         let late = Task { [weak self] in
@@ -112,9 +115,11 @@ public final class Whisper: @unchecked Sendable {
                 var about: [String: Any] = ["id": id, "bytes": data.count]
                 about["language"] = language
                 about["prompt"] = Names.hint(names)
+                if words { about["words"] = true }
+                let line = ((try? JSONSerialization.data(withJSONObject: about)) ?? Data()) + Data("\n".utf8) + data
                 // It only reads once it has loaded, so this may take a moment.
                 writing.async { [weak self] in
-                    do { try pipe.write(contentsOf: JSONSerialization.data(withJSONObject: about) + Data("\n".utf8) + data) } catch { self?.answer(id, nil) }
+                    do { try pipe.write(contentsOf: line) } catch { self?.answer(id, nil) }
                 }
             }
         } onCancel: { answer(id, nil) }
@@ -136,7 +141,7 @@ public final class Whisper: @unchecked Sendable {
     }
 
     private func received(_ data: Data) {
-        struct Line: Decodable { var id: Int; var text: String; var repeats: Double }
+        struct Line: Decodable { var id: Int; var text: String; var repeats: Double; var words: [Film.Word]? }
         let lines = lock.withLock { () -> [Line] in
             buffer.append(data)
             var lines: [Line] = []
@@ -146,7 +151,7 @@ public final class Whisper: @unchecked Sendable {
             }
             return lines
         }
-        for line in lines { answer(line.id, Heard(text: line.text.trimmingCharacters(in: .whitespacesAndNewlines), repeats: line.repeats)) }
+        for line in lines { answer(line.id, Heard(text: line.text.trimmingCharacters(in: .whitespacesAndNewlines), repeats: line.repeats, words: line.words ?? [])) }
     }
 
     private func answer(_ id: Int, _ heard: Heard?) { lock.withLock { waiting.removeValue(forKey: id) }?.resume(returning: heard) }

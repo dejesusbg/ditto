@@ -17,11 +17,18 @@ public enum Reply: Equatable, Sendable {
     case cant(String)
     /// Install a tool from the trusted list, then carry on.
     case get(String)
+    /// What the user said while a question waited is a request of its own.
+    case apart
 
     /// "I can't read files here": it hasn't tried, and it can.
     var givesUp: Bool {
         guard case .say(let words) = self else { if case .cant(let why) = self { return Self.noHands(why) }; return false }
         return Self.noHands(words)
+    }
+
+    /// "Which address is home? I'll open Uber there." waits for an answer too. "Where Is My Mind? by Pixies" doesn't.
+    static func isQuestion(_ words: String) -> Bool {
+        words.hasSuffix("?") || words.prefixMatch(of: /[^.!?\n"“]+\?\s+\p{Lu}/) != nil
     }
 
     var isOnlyWords: Bool {
@@ -35,7 +42,7 @@ public enum Reply: Equatable, Sendable {
     }
 
     private static func noHands(_ words: String) -> Bool {
-        words.replacing("’", with: "'").firstMatch(of: /(?i)\b(can't|cannot|can not|unable to|don't have (access|a way))\b.*\b(run|read|open|access|reach|execute|see|view|inspect|look|commands?|files?|directly|determine|check(ing)?)\b|(?i)\bno puedo (ejecutar|leer|abrir|acceder|comprobar)\b/) != nil
+        words.replacing("’", with: "'").firstMatch(of: /(?i)\b(can't|cannot|can not|unable to|don't have (access|a way))\b.*\b(run|read|open|access|reach|execute|see|view|inspect|look|commands?|files?|directly|determine|check(ing)?)\b|(?i)\b(commands?|command execution|shell|terminal|file access)\b[^.]* (unavailable|not available|isn't available|disabled)\b|(?i)\bno puedo (ejecutar|leer|abrir|acceder|comprobar)\b/) != nil
     }
 
     /// "Made trip.gif | in Downloads" → what, and the detail shown dimmed after it.
@@ -65,12 +72,16 @@ public enum Reply: Equatable, Sendable {
         let lines = text.components(separatedBy: .newlines)
         for (i, raw) in lines.enumerated() {
             let line = raw.trimmingCharacters(in: CharacterSet(charactersIn: " *`"))
+            if line == "APART" { return .apart }
             guard let colon = line.firstIndex(of: ":") else { continue }
             let verb = line[..<colon]
             let rest = unmarked(String(line[line.index(after: colon)...]))
             switch verb {
-            case "SAY": return .say(unmarked(([rest] + lines[(i + 1)...]).joined(separator: "\n")))
+            case "SAY":
+                let words = unmarked(([rest] + lines[(i + 1)...]).joined(separator: "\n"))
+                return ["APART", "APART:"].contains(words) ? .apart : .say(words)
             case "CANT": return .cant(rest)
+            case "APART": return .apart
             case "GET": return rest.split(whereSeparator: { $0 == " " || $0 == "|" }).first.map { .get(String($0)) }
             case "RUN", "LOOK", "LAST", "ASK":
                 let command = body(lines[(i + 1)...])
