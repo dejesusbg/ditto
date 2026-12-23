@@ -51,8 +51,8 @@ enum Private {
     private static func inside(_ path: String, _ folder: String) -> Bool { path == folder || path.hasPrefix(folder + "/") }
 }
 
-/// macOS's own sandbox around a command, so private files stay closed even to a program that
-/// was let through: `Guard` reads the text, this holds whatever the text turns out to do.
+/// macOS's own sandbox around a command, so private files, the microphone, the camera and the screen stay closed even to a
+/// program that was let through: `Guard` reads the text, this holds whatever the text turns out to do.
 struct Sandbox: Sendable, Equatable {
     /// Private folders this command may use, because a trusted tool in it says it needs them.
     var opens: [String] = []
@@ -94,6 +94,8 @@ struct Sandbox: Sendable, Equatable {
         return """
         (version 1)
         (allow default)
+        (deny device-microphone device-camera)
+        (deny mach-lookup (global-name "com.apple.replayd"))
         \(closed.isEmpty ? "" : "(deny file-read-data file-write* " + closed.map { "(subpath \(quoted(Self.real($0))))" }.joined(separator: " ") + ")")
         (deny file-read-data file-write* (regex #"\(Private.names)" #"\(Private.browsing)"))
         (deny file-write* \(Set(frozen).sorted().map { "(subpath \(quoted($0)))" }.joined(separator: " ")))

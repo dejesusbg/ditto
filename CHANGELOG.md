@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1
+
+**A safety fix, so please update.** Ditto may use the microphone, and the commands it runs could too: one could have recorded you without
+asking. Now no command can record the microphone or the camera, and telling another app to record asks first. A script also can't read a
+private file any more by writing its path in two halves. We found this ourselves, and don't know of anyone who was affected.
+
 ## 0.2.0
 
 **Two safety fixes, so please update.**

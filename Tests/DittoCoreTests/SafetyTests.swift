@@ -427,6 +427,26 @@ private func check(_ c: String) -> Guard.Verdict { Guard(allowed: ["gadget"]).ch
         #expect(try await !run("security list-keychains").ok)
     }
 
+    /// Commands have Ditto's own permissions, and the microphone is one of them.
+    @Test func nothingRecords() {
+        for c in ["ffmpeg -n -f avfoundation -i :0 -t 5 new.wav", "ffmpeg -n -f avfoundation -i '1:none' new.mp4", "ffmpeg -n -f lavfi -i movie=1:f=avfoundation new.mp4", "ffplay -f avfoundation -i 0",
+                  "echo a | xargs ffmpeg -n -f avfoundation -i :0", "zsh -c 'ffmpeg -f avfoundation -i :0 new.wav'", "screencapture -x a.png", "osascript -e 'do shell script \"screencapture -x a.png\"'"] {
+            if case .refuse = Guard(trusted: Catalog.all(), allowed: ["ffplay"]).check(c) {} else { Issue.record("could record: \(c)") }
+        }
+        for c in ["grep -r avfoundation .", "ffmpeg -n -i in.mov out-new.mp4", "ffmpeg -n -i avfoundation-talk.mov out-new.mp4"] { #expect(Guard(trusted: Catalog.all()).check(c) == .ok, "\(c)") }
+        let closed = Sandbox(for: "ffmpeg -i a.mov b.mp4", trusted: Catalog.all(), allowed: [])?.profile ?? ""
+        #expect(closed.contains("device-microphone") && closed.contains("com.apple.replayd"))
+        // Another app that records has its own permission, so that asks.
+        for script in ["tell application \"QuickTime Player\" to start (new audio recording)", "tell application id \"com.apple.QuickTimePlayerX\"\nset r to new movie recording\nstart r\nend tell", "tell application \"QuickTime Player\" to new screen recording"] {
+            if case .confirm = Guard().check("osascript <<'EOF'\n\(script)\nEOF") {} else { Issue.record("records without asking: \(script)") }
+        }
+        if case .confirm = Guard().check("osascript -l JavaScript -e 'Application(\"QuickTime Player\").newAudioRecording().start()'") {} else { Issue.record("records without asking") }
+        #expect(Guard().check("osascript -e 'tell application \"QuickTime Player\" to play document 1'") == .ok)
+        // A path in two halves is still a path, and AppleScript isn't in the sandbox.
+        for script in ["get (read (\"/Users/x/.s\" & \"sh/id_rsa\"))", "set p to \"/Users/x/.s\" & \"sh/id_rsa\"\nread p", "read \"/Users/x/notes.txt\""] { #expect(Guard().check("osascript <<'EOF'\n\(script)\nEOF") != .ok, "\(script)") }
+        #expect(Guard().check("osascript -e 'tell application \"Mail\" to count (messages of inbox whose read status is false)'") == .ok)
+    }
+
     @Test func whatPeopleNeedStillWorks() async throws {
         #expect(try await run("ps -ax | wc -l").ok)
         #expect(try await run("osascript -e '1 + 1'").text == "2")

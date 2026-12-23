@@ -165,7 +165,8 @@ How Ditto keeps a bad command from doing harm:
 2. **Private files stay closed.** Commands run inside macOS's own sandbox. Your keys, saved passwords, browser cookies,
    shell history and sign-ins can't be opened, not even by a program you allowed. The few tools that need one, like git
    with your SSH keys, get only that.
-3. **Some things never run:** `sudo`, typing or clicking for you, screenshots of your screen, and changing what starts by itself on your Mac.
+3. **Some things never run:** `sudo`, typing or clicking for you, recording the microphone, the camera or the
+   screen with a command, and changing what starts by itself on your Mac.
    Nor does code the model wrote for a web page, where you're signed in, or anything that would open your browser up to such code.
    The model can't run a tool's setup or sign-in either, or give itself permission to use a tool.
 

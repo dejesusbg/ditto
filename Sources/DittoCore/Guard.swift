@@ -157,6 +157,8 @@ public struct Guard: Sendable {
         // Names of files count for every program: `python3 x.py ~/.ssh/id_ed25519`.
         for a in args { if case .refuse(let why) = secret(a), !opens(use.program, a) { return .refuse(why) } }
         if args.contains(where: { $0.hasPrefix("--cookies-from") }) { return .refuse("Ditto doesn't read passwords, keys or sign-ins") }
+        // Commands have the permissions Ditto has, and that's how ffmpeg gets to the microphone, the camera and the screen.
+        if !Self.harmless.contains(name), args.contains(where: { Self.matches(#"(^|[=:,\[])avfoundation($|[:,;\]])"#, $0) }) { return .refuse("Ditto never records the microphone, the camera or the screen") }
 
         if let tool = trusted.first(where: { $0.commands.contains(name) }) {
             if tool.refuses(args) { return .refuse("Ditto doesn't let you use `\(([name] + args.prefix(2)).joined(separator: " "))`") }
@@ -521,7 +523,7 @@ public struct Guard: Sendable {
         for text in script.texts.map(path) where ["/", "~", ".", "file:"].contains(where: text.hasPrefix) { if case .refuse(let why) = secret(text) { return .refuse(why) } }
         if Self.matches(#"\b(set|make)\b[^\n]*\bproperty list\b"#, bare) { return script.texts.contains { Self.matches(Self.doors, $0) } || bare.contains("&") ? .refuse(Self.page) : .confirm("Change a setting?") }
         if Self.matches(#"\bsystem ?attribute\b|«"#, bare) { return .confirm("Run a script? | It does more than control an app") }
-        if Self.matches(#"\b(read|write)\b[^\n]*\b(file|alias|POSIX)\b|\bopen ?for ?access\b|\.(read|write)\b"#, bare) { return .fix("read and write files with shell commands, not AppleScript") }
+        if Self.matches(#"\b(read|write)\b[^\n]*\b(file|alias|POSIX)\b|\bread\s+(?!status\b)[("\w]|\bopen ?for ?access\b|\.(read|write)\b"#, bare) { return .fix("read and write files with shell commands, not AppleScript") }
         if !isJavaScript {
             for match in bare.matches(of: /\b(open|app|application|save|export)\b[^\n"]*"(\d+)"/.ignoresCase().wordBoundaryKind(.simple)) {
                 let file = path(script.texts[Int(match.2)!]), isPath = file.hasPrefix("/") || file.hasPrefix("~")
@@ -534,6 +536,8 @@ public struct Guard: Sendable {
             }
         }
         if Self.matches(#"\bshortcuts?\b"#, bare + script.texts.filter { $0.hasPrefix("Shortcuts") || $0.hasPrefix("com.apple.shortcuts") }.joined()), Self.matches(#"(?<!\bon |\bend )\brun\b"#, bare) { return .confirm("Run one of your shortcuts?") }
+        // QuickTime and others have their own permission for the microphone and the screen.
+        if Self.matches(#"recording"#, bare) { return .confirm("Start recording? | In another app") }
         if Self.matches(#"\bempty\s+(the\s+)?trash\b|emptyTrash|\bempty\s*\(\s*\)"#, bare) { return .confirm("Empty the Trash?") }
         if Self.matches(#"\bdelete\b|\.delete\b|\bmove\b[^\n]*\bto\s+(the\s+)?trash\b"#, bare) { return .confirm("Delete it?") }
         if Self.matches(#"\bsaving:?\s*no\b"#, bare) { return .confirm("Close it without saving?") }
