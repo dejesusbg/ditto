@@ -12,11 +12,11 @@ func temporary(_ name: String) -> URL {
     static let entries = Catalog.entries(in: Catalog.folder)
 
     @Test func askingHowAToolWorksShowsItsNotesOnce() async throws {
-        let tool = try Catalog.read(Catalog.folder.appending(path: "video")), asked = FakeSession(["RUN: Checking\nvideo-edit --help 2>&1 | head -40", "RUN: Checking again\ntrue; video-edit --help", "SAY: ok"])
+        let tool = try Catalog.read(Catalog.folder.appending(path: "video")), asked = FakeSession(["RUN: Checking\nvideo-edit --help 2>&1 | head -40", "RUN: Checking again\ntrue; video-edit --help", "SAY: ok", "SAY: ok"])
         let file = FileManager.default.temporaryDirectory.appending(path: "ditto-\(UUID().uuidString)")
         let runner = Runner(box: Toolbox(tools: [], apps: [], trusted: [tool], installed: ["video"]), shell: Shell(path: "/usr/bin:/bin", timeout: 5), recipes: Recipes(file: file), setups: SetupStore(file: file.appendingPathExtension("setup")))
         #expect(await runner.run("shorten my talk", session: asked, ask: { _, _ in .no }) == .answer("ok"))
-        #expect(asked.heard[1].contains("--cut-silence") && !asked.heard[2].contains("--cut-silence"))
+        #expect(asked.heard.at(1).contains("--cut-silence") && !asked.heard.at(2).contains("--cut-silence"))
     }
 
     @Test(arguments: entries) func isFine(_ folder: URL) throws {
@@ -172,7 +172,9 @@ private actor Hands {
     var seen: [String] = []
     init(_ presses: [Onboarding.Press]) { self.presses = presses }
     func press(_ card: Onboarding.Card, _ met: @Sendable () async -> Bool) async -> Onboarding.Press {
-        switch card { case .choice(let title, _, _), .step(let title, _, _, _, _): if seen.last != title { seen.append(title) } }
+        switch card {
+        case .choice(let title, _, _), .step(let title, _, _, _, _, _), .look(let title, _): if seen.last != title { seen.append(title) }
+        }
         // As in the app, `.met` is only said once it's true.
         if !presses.isEmpty, case let press = presses.removeFirst(), press != .met { return press }
         for _ in 0..<60 { if await met() { return .met }; try? await Task.sleep(for: .milliseconds(50)) }
@@ -226,7 +228,7 @@ private actor Hands {
         let s = FakeSession(["LAST: Played\ntoy play", "LAST: It {output}\ntoy play"])
         #expect(await toy.runner().run("play", session: s, ask: { _, _ in .no }, card: { await hands.press($0, $1) }) == .done("It played"))
         #expect(await hands.seen == ["Which toy?", "Wind it up", "Turn it on"])
-        #expect(s.heard[1].contains("It's a car.") && s.heard[1].contains("NOTES ABOUT TOY") && s.heard[1].contains("wasn't run"))
+        #expect(s.heard.at(1).contains("It's a car.") && s.heard.at(1).contains("NOTES ABOUT TOY") && s.heard.at(1).contains("wasn't run"))
         #expect(toy.store.choice(for: toy.tool)?.id == "car")
         #expect(!toy.recipes.all().contains { $0.command == "open toy.html" })  // the old way is forgotten
     }
@@ -237,7 +239,7 @@ private actor Hands {
         for (front, request, times) in [("Toy", "what's this?", 1), ("Toy", "what's this toy?", 1), ("Notes", "what's this?", 0), (nil, "what's this?", 0)] as [(String?, String, Int)] {
             let s = FakeSession(["SAY: A car"])
             _ = await toy.runner().run(request, session: s, frontApp: front, ask: { _, _ in .no })
-            #expect(s.heard[0].components(separatedBy: "NOTES ABOUT TOY").count - 1 == times, "\(front ?? "nothing"): \(request)")
+            #expect(s.heard.at(0).components(separatedBy: "NOTES ABOUT TOY").count - 1 == times, "\(front ?? "nothing"): \(request)")
         }
     }
 
@@ -280,7 +282,7 @@ private actor Hands {
         tool.setup!.choices![0].steps[0].run = "cd '\(toy.folder.path)' && if [ -f tried ]; then touch wound; else touch tried; echo starting; echo 'The spring is stuck'; exit 1; fi"
         toy.program("toy", "echo played")
         let result = await Onboarding(store: toy.store, shell: Shell(path: toy.path)).run(tool, to: "car") { card, met in
-            guard case .step(_, let line, _, _, _) = card else { return .notNow }
+            guard case .step(_, let line, _, _, _, _) = card else { return .notNow }
             if await lines.all.last != line { await lines.add(line); return .button }
             for _ in 0..<60 { if await met() { return .met }; try? await Task.sleep(for: .milliseconds(50)) }
             return .notNow
@@ -312,7 +314,7 @@ private actor Hands {
         toy.program("brew", "touch '\(toy.folder.path)/installed'")
         let s = FakeSession(["GET: evil", "GET: toy; touch x", "CANT: No trusted tool for it yet"])
         #expect(await toy.runner(installed: false).run("x", session: s, ask: { q, _ in await asked.add(q); return .yes }) == .cant("No trusted tool for it yet"))
-        #expect(s.heard[1].contains("isn't on the trusted list") && s.heard[1].contains("toy"))
+        #expect(s.heard.at(1).contains("isn't on the trusted list") && s.heard.at(1).contains("toy"))
         #expect(await asked.all.isEmpty)
         #expect(!toy.has("installed"))
     }
@@ -325,11 +327,17 @@ private actor Hands {
     @Test func unlistedToolsAskOnce() async {
         let toy = Toy(), asked = Asked()
         toy.program("gadget", "echo whirr")
-        let r = toy.runner(tools: [.init(name: "gadget", about: "Makes a noise")])
+        var r = toy.runner(tools: [.init(name: "gadget", about: "Makes a noise")])
+        r.judging = { FakeSession(["ELSE GO"]) }
         for _ in 0..<2 {
             #expect(await r.run("noise", session: FakeSession(["LAST: It says {output}\ngadget"]), ask: { q, _ in await asked.add(q); return .yes }) == .done("It says whirr"))
         }
         #expect(await asked.all == ["Let Ditto use gadget? | Makes a noise. Not on the trusted list."])
+        // The AI sees each of its commands, and nobody is asked twice about the tool itself.
+        let judge = FakeSession(["PEOPLE ASK_PEOPLE"])
+        r.judging = { judge }
+        #expect(await r.run("tell them", session: FakeSession(["LAST: x\ngadget hello"]), ask: { q, _ in await asked.add(q); return .no }) == .declined)
+        #expect(await asked.all.last == "Let gadget do this? | Other people get it or see it\ngadget hello" && judge.heard == ["The user asked for: tell them\n\nNext:\nRun this on the Mac:\ngadget hello"])
         toy.store.forget("gadget")
         #expect(await r.run("noise", session: FakeSession(["LAST: x\ngadget"]), ask: { _, _ in .no }) == .declined)
     }

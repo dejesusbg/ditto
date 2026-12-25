@@ -58,6 +58,8 @@ struct Sandbox: Sendable, Equatable {
     var opens: [String] = []
     /// It starts code that `Guard` couldn't read, or that has no business with other apps. AppleScript would let it out of this sandbox.
     var isBlind = false
+    /// It may put windows on screen, and that way is also the way to see what's there. Only for a program the user said yes to by name.
+    var hasWindows = false
 
     /// `DITTO_ONLY_WRITES` names the one folder in the user's home that commands may write to, for trying things
     /// out: a test that goes astray can't touch anyone's real files.
@@ -83,7 +85,8 @@ struct Sandbox: Sendable, Equatable {
         isBlind = found.uses.contains { guardian.isUnclear($0, in: found) }
             || !programs.isDisjoint(with: Guard.runners) && programs.isDisjoint(with: trusted.flatMap(\.commands) + allowed + ["osascript", "shortcuts"])
         // Something the user said yes to signs in its own way, and only it is there to read what it opens.
-        if !programs.isDisjoint(with: allowed) { opens += Private.secrets.map { "~/" + $0 } }
+        hasWindows = !programs.isDisjoint(with: allowed)
+        if hasWindows { opens += Private.secrets.map { "~/" + $0 } }
     }
 
     var profile: String {
@@ -95,7 +98,7 @@ struct Sandbox: Sendable, Equatable {
         (version 1)
         (allow default)
         (deny device-microphone device-camera)
-        (deny mach-lookup (global-name "com.apple.replayd"))
+        (deny mach-lookup (global-name "com.apple.replayd")\(hasWindows ? "" : #" (global-name "com.apple.windowserver.active")"#))
         \(closed.isEmpty ? "" : "(deny file-read-data file-write* " + closed.map { "(subpath \(quoted(Self.real($0))))" }.joined(separator: " ") + ")")
         (deny file-read-data file-write* (regex #"\(Private.names)" #"\(Private.browsing)"))
         (deny file-write* \(Set(frozen).sorted().map { "(subpath \(quoted($0)))" }.joined(separator: " ")))

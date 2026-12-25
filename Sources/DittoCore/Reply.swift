@@ -19,11 +19,26 @@ public enum Reply: Equatable, Sendable {
     case get(String)
     /// What the user said while a question waited is a request of its own.
     case apart
+    /// What the user said is about something that's being worked on, by its number in the list. It goes there, or ends it.
+    case to(Int, isEnd: Bool)
 
     /// "I can't read files here": it hasn't tried, and it can.
     var givesUp: Bool {
         guard case .say(let words) = self else { if case .cant(let why) = self { return Self.noHands(why) }; return false }
         return Self.noHands(words)
+    }
+
+    /// "Score is 3,000; it hasn't passed 4,000 yet."
+    var isNotThere: Bool {
+        guard case .say(let words) = self else { return false }
+        return words.replacing("’", with: "'").firstMatch(of: /(?i)\b(not yet|(hasn't|haven't|didn't|isn't|not) [^.]*\b(yet|reached?|passed?|there)|still (need|short|below|under)|(below|short of|under) (your|the) (goal|target)|todav[ií]a no|a[uú]n no|pas encore|noch nicht|non ancora|ainda n[aã]o)\b/) != nil
+    }
+
+    /// "The page tool isn't available here": the same about the page that's open.
+    var givesUpOnPage: Bool {
+        let words: String
+        switch self { case .say(let said): words = said; case .cant(let why): words = why; default: return false }
+        return words.replacing("’", with: "'").firstMatch(of: /(?i)\b(page|chrome|safari|browser|tab)\b[^.]*\b(unavailable|not available|isn't available|aren't available|couldn't (access|reach|read))\b|(?i)\b(can't|cannot|couldn't|unable to) (run|read|use|access|open|reach|see) (the |this |that |your )?(open |current )?(web ?)?(page|chrome|safari|browser|tab)\b|(?i)\bneed the page('s)? (text|content)/) != nil
     }
 
     /// "Which address is home? I'll open Uber there." waits for an answer too. "Where Is My Mind? by Pixies" doesn't.
@@ -39,6 +54,21 @@ public enum Reply: Equatable, Sendable {
     var isBlind: Bool {
         let words = switch self { case .say(let s), .cant(let s): s; default: "" }
         return words.replacing("’", with: "'").firstMatch(of: /(?i)\b(can't|cannot|unable to|once|need to|have to|please|without|don't)\b.*\b(see|seeing|view|inspect|show|share|attach|upload|image|picture|photo|screenshot)\b/) != nil
+    }
+
+    /// "I'll inspect the window." That's what it's going to do, and then it would be over.
+    var isOnlyAPlan: Bool {
+        guard case .say(let words) = self else { return false }
+        return words.replacing("’", with: "'").firstMatch(of: /(?i)^(ok(ay)?[,.!]? )?(i'll|i will|i'm going to|let me|voy a|déjame) (now |first |quickly )?(inspect|check|look|read|open|see|find|get|search|run|use|do|take|start|try|revisar|mirar|ver|leer|buscar|abrir)\b/) != nil && !Self.isQuestion(words)
+    }
+
+    /// It asks for, or gives up on, something it could see for itself.
+    var wantsToSee: Bool {
+        switch self {
+        case .say(let words): Self.isQuestion(words) || isBlind || Self.noHands(words)
+        case .cant(let why): why.firstMatch(of: /(?i)\b(windows?|screen|see|view(ing)?|visible|look|images?|pictures?|read|contents?|which|what|unclear|identify)\b/) != nil
+        default: false
+        }
     }
 
     private static func noHands(_ words: String) -> Bool {
@@ -73,8 +103,10 @@ public enum Reply: Equatable, Sendable {
         for (i, raw) in lines.enumerated() {
             let line = raw.trimmingCharacters(in: CharacterSet(charactersIn: " *`"))
             if line == "APART" { return .apart }
+            if let m = line.wholeMatch(of: /(TO|STOP) (\d{1,2})\.?/), let n = Int(m.2) { return .to(n, isEnd: m.1 == "STOP") }
             guard let colon = line.firstIndex(of: ":") else { continue }
             let verb = line[..<colon]
+            if let m = verb.wholeMatch(of: /(TO|STOP) (\d{1,2})/), let n = Int(m.2) { return .to(n, isEnd: m.1 == "STOP") }
             let rest = unmarked(String(line[line.index(after: colon)...]))
             switch verb {
             case "SAY":

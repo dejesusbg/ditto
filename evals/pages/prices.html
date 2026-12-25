@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><title>Price list, winter 2026 · Norte Cycles</title>
+<style>
+  body { margin: 0; font: 15px/1.5 system-ui; color: #1d2433 } header { padding: 16px 32px; border-bottom: 1px solid #e3e6eb } header li, footer li { display: inline-block; margin-right: 18px } ul { list-style: none; padding: 0; margin: 0 }
+  main { max-width: 860px; margin: 24px auto; padding: 0 16px } table { width: 100%; border-collapse: collapse } th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #e3e6eb } td:nth-child(2) { text-align: right }
+  .out { color: #b3261e } footer { background: #f1f3f6; padding: 24px 32px } .stars { letter-spacing: 2px }
+</style>
+<header><nav aria-label="Main"><ul id="menu"></ul></nav></header>
+<main>
+  <h1>Price list</h1>
+  <p>Winter 2026. Prices include tax. Delivery is free from $80.</p>
+  <label>Sort by <select id="sort"><option>Name</option><option>Price</option><option>Rating</option></select></label>
+  <table><caption>Parts and clothing</caption><thead><tr><th>Product</th><th>Price</th><th>Stock</th><th>Rating</th></tr></thead><tbody></tbody></table>
+  <p><a href="/prices.html?page=1" aria-current="page">1</a> <a href="/prices.html?page=2">2</a> <a href="/prices.html?page=3">3</a> <a href="/prices.html?page=2">Next</a></p>
+</main>
+<footer><ul id="more"></ul><p>© 2026 Norte Cycles. Made-up products for a made-up shop.</p></footer>
+<script>
+  const goods = 'Alder saddle|58.00|12|4.6;Birch grips|14.50|80|4.1;Cedar bell|9.90|41|4.8;Dune bottle, 750 ml|12.00|0|4.4;Elm pedals|39.00|18|4.2;Fjord jacket|129.00|6|4.7;Gale helmet|74.90|22|4.5;Harbor lock|46.00|31|3.9;Inlet pump|27.50|15|4.3;Juniper gloves|24.00|54|4.0;Kelp chain|19.90|67|4.4;Lagoon light, front|32.00|28|4.6;Lagoon light, rear|21.00|35|4.6;Mesa rack|64.00|9|4.1;Nimbus rain cover|11.50|0|3.7;Orchard basket|36.00|14|4.8;Pine mudguards|29.00|20|4.2;Quarry tyre, 28 inch|33.50|48|4.5;Reef tube|6.90|140|4.3;Sierra wheel, front|118.00|4|4.7;Tundra socks|13.00|72|4.4;Umber bar tape|16.00|39|4.0;Vale brake pads|8.50|95|4.5;Willow child seat|142.00|3|4.9;Yarrow tool kit|48.00|17|4.6'.split(';').map(g => g.split('|'))
+  const rows = document.querySelector('tbody'), draw = list => rows.innerHTML = list.map(([n, p, s, r]) => `<tr><td>${n}</td><td>$${p}</td><td${s === '0' ? ' class="out"' : ''}>${s === '0' ? 'Out of stock' : s}</td><td><span role="img" class="stars" aria-label="${r} out of 5">★★★★☆</span></td></tr>`).join('')
+  draw(goods); document.getElementById('sort').onchange = e => draw([...goods].sort((a, b) => e.target.value === 'Name' ? a[0].localeCompare(b[0]) : e.target.value === 'Price' ? a[1] - b[1] : b[3] - a[3]))
+  const links = names => names.split(',').map(n => `<li><a href="/${n.toLowerCase().replace(/ /g, '-')}.html">${n}</a></li>`).join('')
+  document.getElementById('menu').innerHTML = links('Bikes,Parts,Clothing,Workshop,Rental,Journal,Prices,Contact')
+  document.getElementById('more').innerHTML = links('About,Shops,Delivery,Returns,Warranty,Sizes,Service plans,Gift cards,Careers,Press,Partners,Dealers,Accessibility,Privacy,Terms,Cookies,Recalls,Sitemap')
+</script>

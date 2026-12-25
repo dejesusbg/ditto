@@ -18,11 +18,15 @@ Ditto does things on your Mac for you. You ask out loud, and it works in the bac
 - "Turn the last video I downloaded into a GIF."
 - "Remind me tomorrow at nine to call the bank."
 - "How much do I have to pay in this PDF?"
+- "What does this error mean?" (The one on your screen. It asks before it looks.)
+- "Write a reply to this saying I'll be there."
 - "Rename these receipts with the store and the date." And if you don't like it: "Undo that."
 - "Put these clips together, cut the silences and add captions."
 - "Play Pink in the Night by Mitski."
 - "Tell mom I'll call her tonight."
 - "Rename this layer in Figma."
+- "Fill in this form with my name and email."
+- "Put this table in a spreadsheet." (The one on the web page you have open.)
 - "How much space do I have left?"
 
 Say it your own way. You can use other languages too, like Spanish.
@@ -68,11 +72,12 @@ To change your language or anything else, click Ditto's icon at the top of your 
 ## Is it safe?
 
 - It only listens while you hold the key, and your voice never leaves your Mac.
-- It never looks at your screen or moves your mouse.
-- It asks before it sends, deletes or installs anything, or replaces a file.
-- It can't open your saved passwords.
+- It never looks at your screen, unless you say so. Then it takes one picture of the one window you're asking about.
+- It never moves your mouse or types for you.
+- It asks before it sends, buys, deletes or installs anything, or replaces a file.
+- It can't open your saved passwords, and never fills in passwords or cards on a web page.
 - To do what you ask, it sends your words, the names of your open apps and of the files you selected, and what it finds to Claude or ChatGPT. If you ask about
-  a picture or a document, it sends that too.
+  a picture, a document, or the web page or window you have open, it sends that too.
 - It can make mistakes. Read the question before you say yes.
 
 [More about privacy and safety](docs/details.md#privacy-and-safety)

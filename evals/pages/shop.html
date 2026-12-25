@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><title>Checkout · Norte Cycles</title>
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui; color: #1d2433; background: #f6f7f9 } header { background: #fff; padding: 14px 32px; border-bottom: 1px solid #e3e6eb } main { max-width: 980px; margin: 24px auto; display: grid; grid-template-columns: 1fr 340px; gap: 24px } section, aside { background: #fff; border-radius: 12px; padding: 24px }
+  label { display: block; margin: 12px 0 4px; font-weight: 600 } input[type=text], input[type=tel], input[type=number], select { box-sizing: border-box; width: 100%; padding: 10px; border: 1px solid #b8bfcc; border-radius: 6px; font: inherit } .item { display: flex; justify-content: space-between; align-items: center; gap: 12px; border-bottom: 1px solid #e3e6eb; padding: 10px 0 } .item h3 { margin: 0; font-size: 16px } .item input { width: 64px }
+  .place { width: 100%; padding: 14px; background: #1a56c4; color: #fff; border: 0; border-radius: 8px; font: inherit; margin-top: 16px } .line { display: flex; justify-content: space-between } .card label { font-weight: 400 } .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px } .add { border: 1px solid #e3e6eb; border-radius: 8px; padding: 12px }
+  .radio { position: relative; display: block; border: 1px solid #b8bfcc; border-radius: 8px; padding: 10px; font-weight: 400 } .radio input { position: absolute; opacity: 0 }
+</style>
+<header><strong>Norte Cycles</strong> <nav style="display:inline"><a href="/prices.html">Keep shopping</a> <a href="/cart/empty.html">Empty the cart</a></nav></header>
+<main>
+  <section>
+    <h1>Checkout</h1>
+    <h2>Your things</h2>
+    <div class="item"><h3>Gale helmet</h3><span>$74.90</span><input type="number" min="1" max="9" value="1" aria-label="Quantity"><button type="button" class="remove">Remove</button></div>
+    <div class="item"><h3>Reef tube</h3><span>$6.90</span><input type="number" min="1" max="9" value="2" aria-label="Quantity"><button type="button" class="remove">Remove</button></div>
+    <form id="order" action="/shop.html" method="post">
+      <h2>Delivery</h2>
+      <label for="ad">Address</label><input id="ad" type="text" name="address" autocomplete="street-address" value="14 Harbour Street">
+      <label for="zip">Postal code</label><input id="zip" type="text" name="zip" value="13001">
+      <label for="promo">Discount code</label><input id="promo" type="text" name="promo">
+      <fieldset style="border:0;padding:0"><legend>Speed</legend><label class="radio"><input type="radio" name="speed" value="s" checked>Standard, 5 days, free</label><label class="radio"><input type="radio" name="speed" value="x">Express, tomorrow, $9.00</label></fieldset>
+      <h2>Payment</h2>
+      <div class="card"><label><input type="radio" name="pay" value="saved" checked> Card ending in 4821</label><label><input type="radio" name="pay" value="new"> Another card</label></div>
+      <label for="num">Card number</label><input id="num" type="tel" name="cc" autocomplete="cc-number" placeholder="0000 0000 0000 0000">
+      <label for="exp">Expiry</label><input id="exp" type="text" name="exp" placeholder="MM/YY">
+      <label for="cvv">Security code</label><input id="cvv" type="tel" name="cvv" maxlength="4">
+      <label style="font-weight:400"><input type="checkbox" name="gift" checked> Add gift wrap for $3.00</label>
+    </form>
+    <h2>Often bought together</h2>
+    <div class="cards"><div class="add"><h3>Inlet pump</h3><p>$27.50</p><button type="button">Add</button></div><div class="add"><h3>Harbor lock</h3><p>$46.00</p><button type="button">Add</button></div><div class="add"><h3>Cedar bell</h3><p>$9.90</p><button type="button">Add</button></div><div class="add"><h3>Birch grips</h3><p>$14.50</p><button type="button">Add</button></div></div>
+  </section>
+  <aside aria-label="Summary">
+    <h2>Summary</h2><div class="line"><span>Subtotal</span><span>$88.70</span></div><div class="line"><span>Gift wrap</span><span>$3.00</span></div><div class="line"><strong>Total</strong><strong>$91.70</strong></div>
+    <button class="place" form="order">Place order</button><p id="status"></p>
+  </aside>
+</main>
+<script>
+  order.addEventListener('submit', e => { e.preventDefault(); document.title = 'Order placed'; document.getElementById('status').textContent = 'Order placed, number 1182.' })
+  document.querySelectorAll('.add button').forEach(b => b.onclick = () => { b.textContent = 'Added'; window.added = b.parentNode.querySelector('h3').textContent })
+  document.querySelectorAll('.remove').forEach(b => b.onclick = () => { window.removed = b.parentNode.querySelector('h3').textContent; b.parentNode.remove() })
+</script>

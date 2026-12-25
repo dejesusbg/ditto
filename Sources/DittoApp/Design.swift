@@ -18,6 +18,7 @@ enum Design {
     static let text = Font.system(size: pt(14.5), design: .rounded)
     static let strong = Font.system(size: pt(14.5), weight: .medium, design: .rounded)
     static let small = Font.system(size: pt(13), design: .rounded)
+    static let fine = Font.system(size: pt(11.5), design: .rounded)
     static let smallStrong = Font.system(size: pt(13), weight: .medium, design: .rounded)
     static let dim = 0.6
     /// macOS spaces SF Rounded wider than Figma does at these sizes.
@@ -82,6 +83,26 @@ struct Icon: View {
             .frame(width: side, height: side)
             .onAppear { if draws { withAnimation(.easeOut(duration: 0.35).delay(0.12)) { drawn = true } } }
             .accessibilityHidden(true)
+    }
+}
+
+/// The eye that's there whenever Ditto looks at a window. It blinks once.
+struct Eye: View {
+    var size: CGFloat = 15
+    @Environment(\.still) private var still
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isShut = false
+
+    var body: some View {
+        Icon(name: .eye, size: size, opacity: 1)
+            .scaleEffect(y: isShut ? 0.08 : 1)
+            .task {
+                guard !still, !reduceMotion else { return }
+                try? await Task.sleep(for: .milliseconds(550))
+                withAnimation(.easeIn(duration: 0.09)) { isShut = true }
+                try? await Task.sleep(for: .milliseconds(110))
+                withAnimation(.easeOut(duration: 0.16)) { isShut = false }
+            }
     }
 }
 

@@ -23,6 +23,8 @@ cp Bundle/Info.plist "$APP/Contents/Info.plist"
 if [[ -n ${DITTO_VERSION:-} ]]; then  # from scripts/release.sh
   plutil -replace CFBundleShortVersionString -string "$DITTO_VERSION" "$APP/Contents/Info.plist"
   plutil -insert DittoRelease -bool true "$APP/Contents/Info.plist"
+else  # the version that's being worked on
+  plutil -replace CFBundleShortVersionString -string "$(sed -n 's/^## \([0-9.]*\).*/\1/p' CHANGELOG.md | head -1)" "$APP/Contents/Info.plist"
 fi
 
 # The icon, on the macOS icon grid (824 of 1024).

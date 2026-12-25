@@ -6,6 +6,8 @@ import Foundation
 public struct Guard: Sendable {
     public enum Verdict: Equatable, Sendable {
         case ok
+        /// Nobody described this tool, so an AI looks at what it's about to do. This is the question if it says that the user has to be asked.
+        case look(String)
         /// Runs if the user says yes to this.
         case confirm(String)
         /// Goes back to the model, which can do it a safer way. With the user's yes it may run as it is.
@@ -14,7 +16,7 @@ public struct Guard: Sendable {
         case refuse(String)
 
         fileprivate var weight: Int {
-            switch self { case .ok: 0; case .confirm: 1; case .fix: 2; case .refuse: 3 }
+            switch self { case .ok: 0; case .look: 1; case .confirm: 2; case .fix: 3; case .refuse: 4 }
         }
     }
 
@@ -54,7 +56,7 @@ public struct Guard: Sendable {
     private static let own = "Only the user changes what Ditto may use"
     private static let hands = "Ditto never types or clicks for the user"
     /// Not with a yes either: nobody can judge code in a one-line question, and a page is signed in as the user.
-    static let page = "Ditto doesn't run code in a web page, or change how the browser starts. Do it another way, or answer CANT"
+    static let page = "Ditto doesn't run code in a web page, or change how the browser starts. For the page that's open, use `page read`"
     private static let unreadable = "Ditto only runs a script it can read. Write it out in a heredoc: no script inside another, and no part that's only known once it runs. Get that part first, with RUN"
     /// What lets other programs run code in the user's browser: how it's started, and its own settings.
     private static let doors = #"(^|[\s'"])--?(remote-debugging|remote-allow-origins|load-extension|disable-extensions-except|user-data-dir|disable-web-security|disable-site-isolation|marionette|start-debugger-server|\w+-cmd-prefix|\w+-launcher|browser-subprocess-path)|(^|\n)(--app=)?(javascript:|vbscript:|data:text)|JavaScriptFromAppleEvents|allow_javascript_apple_events|AllowRemoteAutomation|ExtensionInstall|ExtensionSettings|:92\d\d/(json|devtools)|/devtools/(page|browser)/"#
@@ -99,7 +101,7 @@ public struct Guard: Sendable {
     private func exists(_ path: String, _ how: String) -> Verdict {
         let written = write(path)
         guard written == .ok else { return written }
-        if path.contains(Commands.unknown) { return .ok }
+        if path == "/dev/null" || path.contains(Commands.unknown) { return .ok }
         var isFolder: ObjCBool = false
         guard FileManager.default.fileExists(atPath: Private.absolute(path), isDirectory: &isFolder), !isFolder.boolValue else { return .ok }
         return .fix("\(Self.short(path)) is already there, and \(how) would write over it. Give the new file another name, or ASK first if the user wants it replaced")
@@ -237,7 +239,7 @@ public struct Guard: Sendable {
             return .confirm("Connect to another computer? | \(plain.last.map(Self.short) ?? name)")
         case "sudo", "su", "doas": return .refuse("Ditto doesn't run anything as administrator")
         case "security": return .refuse("Ditto doesn't read passwords, keys or sign-ins")
-        case "screencapture": return .refuse("Ditto never looks at the screen")
+        case "screencapture": return .refuse("Ditto only ever looks at the window in front, with LOOK and the word `window`, when the user's words are about it")
         case "csrutil", "spctl", "tccutil", "fdesetup",
              "xattr" where name != "xattr" || has("d") || has("c") || has("w"): return .refuse("Ditto doesn't change macOS security settings")
         case "xattr": return .ok
@@ -250,7 +252,7 @@ public struct Guard: Sendable {
             return unclear("Run something Ditto can’t check? | From \(name)", use)
         case _ where Self.harmless.contains(name): return .ok
         // After the rules above: a yes to Homebrew's `wget` or `trash` isn't one to what they send or delete.
-        case _ where allowed.contains(name): return Self.matches(#"\b(document|window|localStorage|location)\s*[.\[]"#, args.joined(separator: " ")) ? .refuse(Self.page) : Self.risky(args).map { .confirm("Let \(name) \($0)?") } ?? outside(args)
+        case _ where allowed.contains(name): return Self.matches(#"\b(document|window|localStorage|location)\s*[.\[]"#, args.joined(separator: " ")) ? .refuse(Self.page) : outside(args) == .ok ? .look("Let \(name) do this?") : outside(args)
         default: return unclear(Self.unlisted(name), use)
         }
     }
@@ -281,13 +283,6 @@ public struct Guard: Sendable {
     /// Any tool that can take an address can also send to one.
     private func outside(_ args: [String]) -> Verdict {
         args.contains { Self.matches(#"^(rtmps?|rtsp|srt|tcp|udp|tls|ftp|sftp|scp|icecast|gopher)://"#, $0) } ? .confirm("Connect to another computer?") : .ok
-    }
-
-    /// Words that mean something leaves, changes for others, or is lost. For tools nobody described yet.
-    static func risky(_ args: [String]) -> String? {
-        let words: Set = ["send", "post", "publish", "push", "upload", "deploy", "share", "reply", "comment", "invite", "buy", "pay", "order", "delete", "remove", "rm", "destroy", "purge",
-                          "drop", "reset", "erase", "wipe", "clear", "kill", "stop", "uninstall", "install", "update", "upgrade", "merge", "close", "cancel", "transfer", "revoke", "login", "logout", "auth"]
-        return args.prefix(6).map { $0.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "-")) }.first { words.contains($0) }
     }
 
     // MARK: One rule each

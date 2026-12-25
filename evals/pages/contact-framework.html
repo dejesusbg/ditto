@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><title>Book a visit · Norte Cycles</title>
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui; color: #1d2433; background: #f6f7f9 } #root { max-width: 560px; margin: 40px auto; background: #fff; padding: 32px; border-radius: 12px }
+  .field { margin: 16px 0 } .label { font-weight: 600 } input, select, .rich { box-sizing: border-box; width: 100%; padding: 10px; border: 1px solid #b8bfcc; border-radius: 6px; font: inherit } .rich { min-height: 70px }
+  .btn { display: inline-block; padding: 12px 24px; border-radius: 6px; background: #1a56c4; color: #fff; cursor: pointer } .btn[aria-disabled=true] { opacity: .5 } .error { color: #b3261e } .menu { border: 1px solid #b8bfcc; border-radius: 6px; margin-top: 4px } .menu div { padding: 8px }
+  .switch { display: inline-block; width: 40px; height: 22px; border-radius: 11px; background: #b8bfcc; vertical-align: middle } .switch[aria-checked=true] { background: #1a56c4 }
+</style>
+<div id="root"></div>
+<script>
+// Behaves like the big frameworks, by hand: the fields show what's in `state`, and what's typed only gets there through a real input
+// event with a new value. Everything else is put back a moment later. Listeners are on the root, not on the button.
+const state = { name: '', email: '', city: '', time: 'Morning', open: false, helmet: false, note: '', sent: false }
+const root = document.getElementById('root')
+const track = el => {
+  const own = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value'); let last = el.value
+  Object.defineProperty(el, 'value', { configurable: true, get() { return own.get.call(this) }, set(v) { last = '' + v; own.set.call(this, v) } })
+  el.isNew = () => { const now = own.get.call(el); if (now === last) return false; last = now; return true }
+}
+root.innerHTML = `<h1>Book a visit</h1><form>
+  <div class="field"><div class="label">Your name</div><div><input data-is="name" placeholder="Name and surname"></div></div>
+  <div class="field"><div class="label" id="l2">Email</div><input data-is="email" aria-labelledby="l2"><div class="error"></div></div>
+  <div class="field"><div class="label" id="l3">City</div><select data-is="city" aria-labelledby="l3"><option value="">Choose…</option><option value="ctg">Cartagena</option><option value="baq">Barranquilla</option><option value="smr">Santa Marta</option></select></div>
+  <div class="field"><div class="label" id="l4">Time</div><button type="button" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="l4">Morning</button><div class="place"></div></div>
+  <div class="field"><span class="switch" role="switch" tabindex="0" aria-checked="false" aria-label="Bring a helmet"></span> Bring a helmet</div>
+  <div class="field"><div class="label" id="l5">Notes</div><div class="rich" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="l5"></div></div>
+  <div class="btn" role="button" tabindex="0" aria-disabled="true">Book it</div></form>`
+const field = is => root.querySelector(`[data-is=${is}]`)
+;['name', 'email'].forEach(is => track(field(is)))
+const draw = () => {
+  for (const is of ['name', 'email', 'city']) if (field(is).value !== state[is]) field(is).value = state[is]
+  const box = root.querySelector('[role=combobox]'); box.textContent = state.time; box.setAttribute('aria-expanded', state.open)
+  root.querySelector('.place').innerHTML = state.open ? '<div class="menu" role="listbox" aria-label="Time">' + ['Morning', 'Afternoon', 'Evening'].map(t => `<div role="option" aria-selected="${t === state.time}">${t}</div>`).join('') + '</div>' : ''
+  root.querySelector('[role=switch]').setAttribute('aria-checked', state.helmet)
+  root.querySelector('.error').textContent = state.email && !/@/.test(state.email) ? 'That is not an email' : ''
+  root.querySelector('.btn').setAttribute('aria-disabled', !(state.name && /@/.test(state.email) && state.city))
+}
+root.addEventListener('input', e => { const is = e.target.dataset.is; if (is && e.target.isNew?.()) state[is] = e.target.value; if (e.target.className === 'rich') state.note = e.target.innerText })
+root.addEventListener('change', e => { if (e.target.dataset.is === 'city') state.city = e.target.value })
+root.addEventListener('pointerdown', e => { if (e.target.closest('[role=combobox]') && e.pointerType === 'mouse' && e.button === 0) { state.open = !state.open; draw() } })
+root.addEventListener('pointerup', e => { const o = e.target.closest('[role=option]'); if (o) { state.time = o.textContent; state.open = false; draw() } })
+root.addEventListener('click', e => {
+  if (e.target.closest('[role=switch]')) state.helmet = !state.helmet
+  if (e.target.closest('.btn') && e.target.closest('.btn').getAttribute('aria-disabled') !== 'true') { state.sent = true; document.title = 'Booked'; root.innerHTML = '<h1>See you soon</h1><p id="got"></p>'; root.querySelector('p').textContent = JSON.stringify(state); clearInterval(timer) } else draw()
+})
+const timer = setInterval(draw, 60)
+</script>

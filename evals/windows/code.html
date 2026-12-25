@@ -1,0 +1,13 @@
+<!doctype html><meta charset="utf-8"><title>average.js</title>
+<style>body{margin:0;background:#1f1f24;color:#ddd;font:14px/1.6 ui-monospace,Menlo;height:100vh}header{background:#2a2a30;padding:8px 14px;font:13px system-ui;color:#aaa}pre{margin:0;padding:14px 20px}i{color:#777;font-style:normal;margin-right:16px}b{color:#ff7ab2;font-weight:400}</style>
+<header>average.js — shop-tools</header>
+<pre><i> 1</i><b>export function</b> average(prices) {
+<i> 2</i>  <b>let</b> sum = 0
+<i> 3</i>  <b>for</b> (<b>let</b> i = 0; i &lt;= prices.length; i++) {
+<i> 4</i>    sum += prices[i]
+<i> 5</i>  }
+<i> 6</i>  <b>return</b> sum / prices.length
+<i> 7</i>}
+<i> 8</i>
+<i> 9</i>console.log(average([10, 20, 30]))  <span style="color:#777">// prints NaN</span>
+</pre>

@@ -10,7 +10,7 @@ struct Own {
     let store = SetupStore()
     /// Run by a request, so there's nobody at this terminal.
     static let inRequest = ProcessInfo.processInfo.environment["DITTO"] != nil
-    static let words: Set = ["status", "model", "effort", "language", "hearing", "names", "key", "update", "updates", "version", "tools", "rate", "forget", "remove-data", "video", "help"]
+    static let words: Set = ["windows", "status", "model", "effort", "language", "hearing", "names", "key", "update", "updates", "version", "tools", "rate", "forget", "remove-data", "video", "page", "help"]
     static let help = """
         ditto-cli "what you'd say"               do it (--plan shows the first command and runs nothing)
         ditto-cli status                         what's chosen now
@@ -27,8 +27,12 @@ struct Own {
         ditto-cli tools setup <name> [choice]    set it up again, or change where it's used
         ditto-cli tools remove <name>            forget its setup (it stays installed)
         ditto-cli tools check <folder>           check an entry you're writing
+        ditto-cli windows                        apps whose window Ditto may look at when you ask:
+                                                 windows remove <app>
         ditto-cli video <clips…> [--cut-silence] [--captions] [--vertical] [--play] -o <new file>
                                                  put clips together, cut the silences, write captions
+        ditto-cli page read                      what the page in Chrome or Safari says, as Ditto sees it
+                                                 also: find "words", fill <n> "value", press <n>, open <address>
         ditto-cli update                         look for a new version now
         ditto-cli updates <on|off>               whether Ditto updates itself
         ditto-cli version
@@ -61,6 +65,7 @@ struct Own {
             default: throw Wrong("Usage: ditto-cli names [add|remove <name>]")
             }
         case "video": try await video(rest)
+        case "page": try await page(rest)
         case "key":
             guard let word = rest.first else { print("Now: \(settings.talkKey.name)"); return }
             guard let key = TalkKey(rawValue: word.lowercased()) else { throw Wrong("It can be: \(TalkKey.allCases.map(\.rawValue).joined(separator: ", "))") }
@@ -79,6 +84,17 @@ struct Own {
             print(settings.updates ? "Ditto updates itself" : "Ditto stays at \(Ditto.version) until you update it")
         case "version": print(Ditto.version)
         case "tools": try await tools(rest)
+        case "windows":
+            // Only the card says yes to a new one, because a model can run this.
+            guard let verb = rest.first else {
+                print(store.looks.isEmpty ? "None. Ditto asks the first time you want to know something about a window." : store.looks.values.sorted().joined(separator: "\n"))
+                return
+            }
+            let name = rest.dropFirst().joined(separator: " ")
+            guard verb == "remove", !name.isEmpty else { throw Wrong("Usage: ditto-cli windows [remove <app>]") }
+            guard let bundle = store.looks.first(where: { $0.value.localizedCaseInsensitiveCompare(name) == .orderedSame })?.key else { throw Wrong("Ditto already asks before it looks at \(name)") }
+            store.forgetLook(at: bundle)
+            print("Ditto asks again before it looks at \(name)")
         case "rate":
             guard !NSRunningApplication.runningApplications(withBundleIdentifier: Settings.domain).isEmpty else { throw Wrong("Open Ditto first") }
             settings.tell(.rate)
@@ -178,6 +194,32 @@ struct Own {
             let played = try await Shell(path: path, timeout: 20).run("osascript -e \(Shell.quote(script)) \(file) || open \(file)")
             print(played.ok ? "Playing it now" : "It couldn't be played")
         }
+    }
+
+    // MARK: Web pages
+
+    private func page(_ args: [String]) async throws {
+        let page = Page(shell: Shell(path: path))
+        if args.first == "check", let browser = args.last.flatMap(Page.Browser.init(rawValue:)) {
+            guard await page.isOn(browser) else { throw Wrong("\(browser.name) doesn't let Ditto use its pages yet") }
+            return print("ready")
+        }
+        // A request does this itself, where it can ask the user.
+        guard !Self.inRequest else { throw Wrong("`page` goes alone, with nothing before or after it") }
+        do {
+            guard let browser = Page.browser(front: nil, open: Toolbox.open()) else { throw Wrong("Open Chrome or Safari first") }
+            let visit = Visit("")
+            let order = try Page.order(args).get()
+            // The numbers are only good for the page as it is, so it's read again first.
+            switch order { case .fill, .press: _ = try await page.read(on: visit, in: browser); default: break }
+            let step = try await page.carryOut(order, on: visit, in: browser, isLast: false) { question in
+                print(question.replacingOccurrences(of: " | ", with: "\n") + "\ny to do it: ", terminator: "")
+                return readLine() == "y" ? .yes : .no
+            }
+            switch step { case .tell(let words): print(words); case .done, .said: print("Done"); case .declined: print("Left alone.") }
+        } catch Page.Trouble.no(let why), Page.Trouble.stuck(let why) { throw Wrong(why) }
+        catch Page.Trouble.blocked(let why) { throw Wrong(why) }
+        catch Page.Trouble.off(let browser) { throw Wrong("\(browser.name) doesn't let Ditto use its pages yet. Set it up with: ditto-cli tools setup browser") }
     }
 
     // MARK: Hearing
@@ -284,15 +326,16 @@ final class TerminalCards: @unchecked Sendable {
 
     func show(_ card: Onboarding.Card, _ met: @Sendable () async -> Bool) async -> Onboarding.Press {
         switch card {
-        case .choice(let title, _, let options):
-            print(title)
+        case .choice, .look:
+            let options = card.options
+            if case .look(let app, let to) = card { print("Let Ditto look at \(app)? One picture of this window goes to \(to).") } else if case .choice(let title, _, _) = card { print(title) }
             for (i, option) in options.enumerated() { print("  \(i + 1). \(option.name)") }
             print("Number, or return for not now: ", terminator: "")
             guard let n = readLine().flatMap(Int.init), options.indices.contains(n - 1) else { return .notNow }
             return .chose(options[n - 1].id)
-        case .step(let title, let line, let button, _, _):
+        case .step(let title, let line, let button, _, _, let note):
             if pressed != card {
-                print("\n\(title)\n\(line)\nReturn to “\(button)”, or n for not now: ", terminator: "")
+                print("\n\(title)\n\(line)" + (note.map { "\n\($0)" } ?? "") + "\nReturn to “\(button)”, or n for not now: ", terminator: "")
                 guard let answer = readLine(), answer != "n" else { return .notNow }
                 pressed = card
                 return .button

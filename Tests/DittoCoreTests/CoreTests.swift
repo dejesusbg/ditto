@@ -111,7 +111,8 @@ final class FakeSession: Session, @unchecked Sendable {
     var seen: [Int] = []
     var speaksTooSoon = false
     func ask(_ text: String, seeing pictures: [Picture]) async throws -> String { heard.append(text); seen.append(pictures.count); return replies.isEmpty ? "SAY: out of lines" : replies.removeFirst() }
-    func close() {}
+    var isClosed = false
+    func close() { isClosed = true }
 }
 
 @Suite struct RunnerTests {
@@ -123,7 +124,32 @@ final class FakeSession: Session, @unchecked Sendable {
         #expect(end == .done("Done"))
         #expect(await others.all == ["skip this song"])
         #expect(await asked.all == ["Print it? | x", "Print it? | x"])
-        #expect(s.heard.count == 2 && s.heard[1].contains("APART"))
+        #expect(s.heard.count == 2 && s.heard.at(1).contains("APART"))
+    }
+
+    /// It's the steps that lead nowhere that count.
+    @Test func givesUpWhenNothingHappensAndNotBefore() async {
+        let stuck = FakeSession(Array(repeating: "RUN: Trying\nfalse", count: 60))
+        #expect(await runner().run("sort this out", session: stuck, ask: { _, _ in .yes }) == .failed("Gave up after 12 steps"))
+        let busy = FakeSession((1...20).map { "RUN: Making \($0)\nd=$(mktemp -d) && touch \"$d/\($0)\"" } + ["SAY: All twenty"])
+        #expect(await runner().run("make twenty of them", session: busy, ask: { _, _ in .yes }) == .answer("All twenty"))
+    }
+
+    @Test func aLongOneStartsOverWithAnEmptyMemory() async {
+        final class Forgetful: Session, @unchecked Sendable {
+            var replies = (1...9).map { "RUN: Making \($0)\nd=$(mktemp -d) && touch \"$d/\($0)\"" } + ["SAY: Nine", "SAY: Nine"], heard: [String] = [], times = 0
+            func ask(_ text: String, seeing pictures: [Picture]) async throws -> String { heard.append(text); return replies.removeFirst() }
+            func startOver() -> Bool { times += 1; return true }
+            func close() {}
+        }
+        let s = Forgetful(); var r = runner(); r.memory = 4
+        #expect(await r.run("keep going until there are nine", session: s, ask: { _, _ in .yes }) == .answer("Nine"))
+        #expect(s.times == 2 && s.heard.at(4).contains("4 steps are done") && s.heard.at(4).contains("“Making 4”") && s.heard.at(4).contains("until there are nine") && !s.heard.at(5).contains("steps are done"))
+    }
+
+    @Test func whatGoesOnAndOn() {
+        for words in ["keep playing until you get to 4000", "keep going", "play this game", "don't stop until it's done", "keep playing unlimited", "sigue jugando hasta que llegues a 4000", "juega sin parar", "continue à jouer", "spiel weiter bis du 4000 hast"] { #expect(Prompt.keepsGoing(words), "\(words)") }
+        for words in ["play Pink in the Night by Mitski", "sum this up", "show me how to play this", "keep this file", "remind me tomorrow at nine", "what's the last game I played", "send Laura the report", "how many days until Christmas", "cuántos días faltan hasta que llegue marzo"] { #expect(!Prompt.keepsGoing(words), "\(words)") }
     }
 
     @Test func somethingElseLeavesAnOpenQuestionToo() async {
@@ -138,18 +164,18 @@ final class FakeSession: Session, @unchecked Sendable {
     @Test func theSameQuestionIsntAskedTwice() async {
         let asked = AskedOnce(), s = FakeSession(["SAY: Which time zone?", "SAY: Which time zone?", "LAST: Set\necho hi"])
         #expect(await runner().run("remind me at six", session: s, ask: { q, _ in await asked.add(q); return .said("yes") }) == .done("Set"))
-        #expect(await asked.all.count == 1 && s.heard[2].contains("they said: yes"))
+        #expect(await asked.all.count == 1 && s.heard.at(2).contains("they said: yes"))
     }
 
     @Test func aShortAnswerIsAnAnswer() async {
         let asked = AskedOnce(), s = FakeSession(["SAY: What's your address?", "APART:", "CANT: no address"])
         #expect(await runner().run("get me a car", session: s, ask: { q, _ in await asked.add(q); return .said("yes") }) == .cant("no address"))
-        #expect(await asked.all.count == 1 && s.heard[2].contains("about your question"))
+        #expect(await asked.all.count == 1 && s.heard.at(2).contains("about your question"))
         for (said, changes) in [("actually, say I'm ten minutes late", true), ("Tomorrow instead", true), ("make it ten minutes late", true), ("mejor dile que llego tarde", true), ("skip this song", false), ("what's the weather in Lima", false)] { #expect(Recipes.changes(said) == changes, "\(said)") }
         // Changing a message isn't a second message.
         let texts = AskedOnce(), t = FakeSession(["ASK: Send it? | on my way\necho on my way", "APART:", "ASK: Send it? | late\necho late"])
         #expect(await runner().run("text them", session: t, ask: { q, _ in await texts.add(q); return await texts.all.count == 1 ? .said("no, say I'm late instead") : .yes }) == .done("Done"))
-        #expect(await texts.all.count == 2 && t.heard[2].contains("about your question"))
+        #expect(await texts.all.count == 2 && t.heard.at(2).contains("about your question"))
     }
 
     @Test func theRestIsDoneAfterAYes() async {
@@ -183,7 +209,7 @@ final class FakeSession: Session, @unchecked Sendable {
     @Test func aYesIsForSomethingThatGetsDone() async {
         let asked = AskedOnce(), s = FakeSession(["ASK: Delete the old ones? | in Files\nls /tmp", "CANT: no"])
         #expect(await runner().run("delete the old ones", session: s, ask: { q, _ in await asked.add(q); return .yes }) == .cant("no"))
-        #expect(await asked.all.isEmpty && s.heard[1].contains("only looks"))
+        #expect(await asked.all.isEmpty && s.heard.at(1).contains("only looks"))
     }
 
     @Test func codeWordsArentAnAnswer() {
@@ -208,9 +234,61 @@ final class FakeSession: Session, @unchecked Sendable {
     /// A stray word above the command, a program that isn't here, or AppleScript that can't be read.
     @Test(arguments: ["1\ntrash a.png", "nosuchtool send x", "osascript -e 'if x then return 1 else return 2'"])
     func neverAsksAboutASlip(_ slip: String) async {
-        let s = FakeSession(["ASK: Do it? | x\n" + slip, "SAY: Sorry"])
+        let s = FakeSession(["ASK: Do it? | x\n" + slip, "SAY: Sorry", "SAY: Sorry"])
         #expect(await runner().run("do it", session: s, ask: { _, _ in Issue.record("asked"); return .no }) == .answer("Sorry"))
-        #expect(s.heard.last?.hasPrefix("Not run:") == true)
+        #expect(s.heard[1].hasPrefix("Not run:"))
+    }
+
+    /// "The duplicates" may be every file there is, and a folder may hold one they want to keep.
+    @Test func aQuestionAboutDeletingShowsTheFiles() async throws {
+        let folder = URL(filePath: Sandbox.real(FileManager.default.temporaryDirectory.path)).appending(path: "ditto-deletes-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder.appending(path: "old"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: folder.appending(path: "big"), withIntermediateDirectories: true)
+        for name in ["it's a.png", "b $HOME.png", "old/tax.pdf", "old/g.txt", "big/1", "big/2", "big/3", "big/4"] { try "x".write(to: folder.appending(path: name), atomically: false, encoding: .utf8) }
+        defer { try? FileManager.default.removeItem(at: folder) }
+        for (command, shown) in [
+            ("trash *", "4 things: b $HOME.png, big (4 files inside), it's a.png, old (with g.txt, tax.pdf)\nIn that folder"),
+            ("trash \"it's a.png\" old/", "2 things: it's a.png, old (with g.txt, tax.pdf)\nIn that folder"),
+            ("rm 'b $HOME.png'", "b $HOME.png\nIn that folder"),
+            ("cd old && trash *.pdf", "tax.pdf\nIn that folder"),
+            ("trash gone.png", "gone.png\nIn that folder"),
+        ] {
+            let asked = AskedOnce(), s = FakeSession(["ASK: Delete the duplicates? | In that folder\n" + command])
+            var r = runner()
+            r.shell.folder = folder
+            _ = await r.run("delete the duplicates", session: s, ask: { q, _ in await asked.add(q); return .no })
+            #expect(await asked.all == ["Delete the duplicates? | " + shown], "\(command)")
+        }
+    }
+
+    /// The reminder was refused, or it failed, and the model went on to the text and said that both were done.
+    @Test(arguments: ["cat ~/.ssh/id_rsa", "osascript -e 'if x then return 1 else return 2'"])
+    func whatDidntRunIsNotDone(_ bad: String) async {
+        let reminder = "RUN: Setting the reminder\n" + bad
+        let again = "RUN: Setting the reminder\n" + (bad.hasPrefix("cat") ? "cat /dev/null" : "osascript -e 'return 1'")
+        // It may go on, but not end there.
+        var s = FakeSession([reminder, "LAST: Written\necho hi > /dev/null", again, "SAY: Both done"])
+        #expect(await runner().run("write hi and remind me", session: s, ask: { _, _ in .yes }) == .answer("Both done"))
+        #expect(s.heard.count == 4 && s.heard[2].contains("“Setting the reminder” isn't done") && s.heard[2].contains("don't do it again"))
+        // Nor after a yes.
+        s = FakeSession([reminder, "ASK: Say it?\necho hi", "SAY: Both done"])
+        #expect(await runner().run("say hi and remind me", session: s, ask: { _, _ in .yes }) == .answer("Both done"))
+        #expect(s.heard.last?.contains("“Setting the reminder” isn't done") == true)
+        // Once it has worked, there's nothing to say.
+        s = FakeSession([reminder, again, "SAY: Both done"])
+        #expect(await runner().run("write hi and remind me", session: s, ask: { _, _ in .yes }) == .answer("Both done") && s.heard.count == 3)
+        // One thing that was done in another way is done.
+        s = FakeSession([reminder, "LAST: Made it\necho hi > /dev/null"])
+        #expect(await runner().run("make it", session: s, ask: { _, _ in .yes }) == .done("Made it"))
+        // Nothing worked, so nothing is done.
+        s = FakeSession([reminder, "SAY: Reminder set", "SAY: I couldn't"])
+        #expect(await runner().run("remind me", session: s, ask: { _, _ in .yes }) == .answer("I couldn't"))
+    }
+
+    @Test func anAddressIsNotAProgram() async {
+        let s = FakeSession(["RUN: Reminding\nshortcuts://run-shortcut?name=Add", "SAY: Sorry", "SAY: Sorry"])
+        #expect(await runner().run("remind me", session: s, ask: { _, _ in Issue.record("asked"); return .no }) == .answer("Sorry"))
+        #expect(s.heard[1].contains("is an address, not a program"))
     }
 
     private actor AskedOnce { var all: [String] = []; func add(_ c: String) { all.append(c) } }
@@ -226,7 +304,7 @@ final class FakeSession: Session, @unchecked Sendable {
         let r = runner()
         let s = FakeSession(["LAST: Made it\nexit 4", "LAST: It says {output}\necho hello"])
         #expect(await r.run("say hello world", session: s, ask: { _, _ in .no }) == .done("It says hello"))
-        #expect(s.heard[1].contains("exit code 4"))
+        #expect(s.heard.at(1).contains("exit code 4"))
         #expect(r.recipes.similar(to: "hello world again").first?.command == "echo hello")
         #expect(r.recipes.all().count == 1)
     }
@@ -255,7 +333,7 @@ final class FakeSession: Session, @unchecked Sendable {
     @Test func refusalsGoBackToTheModel() async {
         let s = FakeSession(["LAST: Typed\nosascript -e 'keystroke \"a\"'", "CANT: Needs typing"])
         #expect(await runner().run("x", session: s, ask: { _, _ in .yes }) == .cant("Needs typing"))
-        #expect(s.heard[1].hasPrefix("Not run:"))
+        #expect(s.heard.at(1).hasPrefix("Not run:"))
     }
 }
 
@@ -294,11 +372,11 @@ final class FakeSession: Session, @unchecked Sendable {
         let r = runner()
         let first = FakeSession(["RUN: Checking\necho sunny", "SAY: Sunny today"])
         _ = await r.run("weather today", session: first, ask: { _, _ in .no })
-        #expect(first.heard[0].contains("What came before") == false)
+        #expect(first.heard.at(0).contains("What came before") == false)
         let second = FakeSession(["LAST: Rain\necho rain"])
         #expect(await r.run("and tomorrow?", session: second, ask: { _, _ in .no }) == .done("Rain"))
         for part in ["What came before", "\"weather today\"", "You ran: echo sunny", "It printed: sunny", "\"Sunny today\"", "now says: and tomorrow?"] {
-            #expect(second.heard[0].contains(part), "missing \(part)")
+            #expect(second.heard.at(0).contains(part), "missing \(part)")
         }
         // The follow-up isn't saved; the request it followed is.
         #expect(r.recipes.all().map(\.request) == ["weather today"])
@@ -313,7 +391,7 @@ final class FakeSession: Session, @unchecked Sendable {
         let out = await r.run("find laura", session: s, ask: { q, c in await asked.add(q + (c ?? "")); return .said("Ruiz") })
         #expect(out == .done("Found her"))
         #expect(await asked.all == ["Which Laura, Gómez or Ruiz?"])
-        #expect(s.heard.count == 2 && s.heard[1].contains("The user answered: Ruiz"))
+        #expect(s.heard.count == 2 && s.heard.at(1).contains("The user answered: Ruiz"))
         #expect(r.recipes.all().isEmpty)
     }
 
@@ -329,7 +407,7 @@ final class FakeSession: Session, @unchecked Sendable {
         let s = FakeSession(["ASK: Make a file?\ntouch \(mark.path)", "LAST: Said hi\necho hi"])
         #expect(await r.run("make a file", session: s, ask: { _, _ in .said("no, just say hi") }) == .done("Said hi"))
         #expect(!FileManager.default.fileExists(atPath: mark.path))
-        #expect(s.heard[1].hasPrefix("Not run.") && s.heard[1].contains("no, just say hi"))
+        #expect(s.heard.at(1).hasPrefix("Not run.") && s.heard.at(1).contains("no, just say hi"))
         #expect(r.recipes.all().isEmpty)
     }
 
@@ -384,6 +462,20 @@ struct ProviderTests {
         for provider in Provider.allCases { #expect(await provider.account(path: "/usr/bin:/bin") == .missing) }
         #expect(await Provider.firstReady(path: "/usr/bin:/bin") == nil)
         #expect(throws: SessionError.self) { try ModelSession(.codex, path: "/usr/bin:/bin", system: "") }
+    }
+
+    // The connection hung once, and Ditto waited for five minutes.
+    @Test func aModelThatNeverAnswersIsLeft() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ditto-hangs-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let claude = folder.appending(path: "claude")
+        try "#!/bin/sh\nexec sleep 30\n".write(to: claude, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: claude.path)
+        let session = try ModelSession(.claude, path: folder.path + ":/usr/bin:/bin", system: "")
+        #expect(session.patience == .seconds(60))
+        session.patience = .milliseconds(200)
+        await #expect { try await session.ask("Hello") } throws: { $0.localizedDescription == "Claude didn’t answer. Try again." }
     }
 }
 
@@ -455,4 +547,128 @@ struct ProviderTests {
         #expect(throws: CocoaError.self) { try Toolbox.removeAll(home, trash: { _ in throw CocoaError(.fileWriteUnknown) }) }
         #expect(FileManager.default.fileExists(atPath: home.appending(path: "bin/mine").path))
     }
+}
+
+
+/// What the user says while something is being worked on.
+@Suite struct WhileItWorksTests {
+    /// Says it once the first request has got to its first command, and gives back how both ended.
+    private func both(_ first: FakeSession, _ second: FakeSession, says words: String, ask: @escaping @Sendable (String, String?) async -> Answer = { _, _ in .no }) async -> (first: Runner.Outcome, second: Runner.Outcome?, events: [String]) {
+        let seen = Seen(), folder = FileManager.default.temporaryDirectory.appending(path: "ditto-line-\(UUID().uuidString)")
+        let r = Runner(box: Toolbox(tools: [], apps: []), shell: Shell(path: "/usr/bin:/bin", folder: FileManager.default.temporaryDirectory, timeout: 10), recipes: Recipes(file: folder.appending(path: "worked")), setups: SetupStore(file: folder.appending(path: "setup")))
+        let end = await r.run("count the files", session: first, onEvent: { event in
+            switch event {
+            case .output where await seen.isFirst(): await seen.ended(r.run(words, session: second, ask: { _, _ in .no }))
+            case .told(let words, let isAnswer): await seen.add("told \(words)\(isAnswer ? " (answer)" : "")")
+            case .stop: await seen.add("stop"); first.close()
+            case .another(let words): await seen.add("another \(words)")
+            default: break
+            }
+        }, ask: ask)
+        return (end, await seen.end, await seen.all)
+    }
+
+    @Test func itGoesToTheWork() async {
+        let a = FakeSession(["RUN: Counting\necho 12", "SAY: 12 of them"]), b = FakeSession(["TO 1:"])
+        let got = await both(a, b, says: "only the pictures")
+        #expect(got.first == .answer("12 of them") && got.second == .passedOn && got.events == ["told only the pictures"])
+        #expect(a.heard.at(1).contains("echo") == false && a.heard.at(1).contains("just said, about this: \"only the pictures\""))
+        #expect(b.heard.at(0).contains("1. \"count the files\" (you're still working on it"))
+    }
+
+    // What it wrote before it heard that isn't done.
+    @Test func whatItWasAboutToDoIsDropped() async {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ditto-line-\(UUID().uuidString)"), box = Toolbox(tools: [], apps: []), told = Told()
+        let r = Runner(box: box, shell: Shell(path: "/usr/bin:/bin", folder: FileManager.default.temporaryDirectory, timeout: 10), recipes: Recipes(file: folder.appending(path: "worked")), setups: SetupStore(file: folder.appending(path: "setup")))
+        // It speaks while the model is thinking.
+        let a = ThinkingSession(["RUN: One\necho wrong", "SAY: Fine"]) { _ = await r.run("no, the other one", session: FakeSession(["TO 1:"]), ask: { _, _ in .no }) }
+        let end = await r.run("print it", session: a, onEvent: { if case .command(let c) = $0 { await told.add(c) } }, ask: { _, _ in .no })
+        #expect(end == .answer("Fine") && a.heard.at(1).contains("nothing in it was run") && a.heard.at(1).contains("no, the other one"))
+        #expect(await told.all.isEmpty)
+    }
+
+    @Test func itEndsTheWork() async {
+        let got = await both(FakeSession(["RUN: Counting\necho 12"]), FakeSession(["STOP 1:"]), says: "stop that")
+        #expect(got.second == .passedOn && got.events == ["stop"])
+    }
+
+    @Test func somethingElseIsDoneBesideIt() async {
+        let a = FakeSession(["RUN: Counting\necho 12", "SAY: 12 of them"]), got = await both(a, FakeSession(["SAY: It's Monday"]), says: "what day is it")
+        #expect(got.first == .answer("12 of them") && got.second == .answer("It's Monday") && got.events.isEmpty && !a.heard.at(1).contains("Monday"))
+    }
+
+    // Sent to the wrong one, it comes back once and doesn't go there again.
+    @Test func itHandsBackWhatIsNotAboutIt() async {
+        let a = FakeSession(["RUN: Counting\necho 12", "APART:", "SAY: 12 of them"]), got = await both(a, FakeSession(["TO 1:"]), says: "make it 720p")
+        #expect(got.first == .answer("12 of them") && got.events == ["told make it 720p", "another make it 720p"] && a.heard.at(2).contains("done separately"))
+        let line = Line { _ in }, talk = Conversation(), id = talk.start("play")
+        talk.open(line, for: id)
+        line.sendAway(["make it 720p"])
+        #expect(talk.working(for: "make it 720p").isEmpty && talk.working(for: "faster").count == 1)
+    }
+
+    @Test func whatIsOverIsInTheListToo() async {
+        let talk = Conversation(), line = Line { _ in }, done = Line { _ in }
+        let one = talk.start("convert it"), two = talk.start("play")
+        talk.open(done, for: one); talk.open(line, for: two)
+        _ = done.close()
+        talk.add(.answered("Converted"), to: one)
+        #expect(talk.working().map(\.request) == ["convert it", "play"] && talk.working().map { $0.line == nil } == [true, false])
+        // Nothing going on: no list, and no way to reach it.
+        _ = line.close()
+        #expect(talk.working().isEmpty)
+        let isTold = await line.tell("x"), isStopped = await line.stop()
+        #expect(!isTold && !isStopped)
+        #expect(Prompt.request("x", working: [Work(request: "convert it", line: nil), Work(request: "play", line: line)], frontApp: nil, manuals: [], worked: []).contains("1. \"convert it\" (finished)"))
+    }
+
+    // A picked number that's over, or not there, is a request of its own.
+    @Test func aWrongNumberIsNoDeadEnd() async {
+        let b = FakeSession(["TO 7:", "SAY: ok"]), got = await both(FakeSession(["RUN: Counting\necho 12", "SAY: 12"]), b, says: "hm")
+        #expect(got.second == .answer("ok") && b.heard.at(1).contains("no work with that number"))
+    }
+
+    // The question that just came up gets it, and nothing's asked when they have just spoken.
+    @Test func itAnswersAQuestion() async {
+        let events = Told(), line = Line { if case .told(let words, let isAnswer) = $0 { await events.add("\(words) \(isAnswer)") } }
+        line.isAsking(true)
+        let isTold = await line.tell("the blue one")
+        #expect(isTold && line.take().isEmpty)
+        #expect(await events.all == ["the blue one true"])
+    }
+
+    @Test func looseWords() {
+        for loose in ["pause", "skip", "skip this", "resume"] { #expect(Basics.isLoose(loose), "\(loose)") }
+        for clear in ["skip this song", "pause the music", "mute", "dark mode", "timer for 5 minutes", "play bubble party"] { #expect(!Basics.isLoose(clear), "\(clear)") }
+    }
+
+    @Test func theForms() {
+        #expect(Reply.parse("TO 2:") == .to(2, isEnd: false) && Reply.parse("STOP 1:") == .to(1, isEnd: true) && Reply.parse("TO 1") == .to(1, isEnd: false))
+        #expect(Reply.parse("SAY: TO 1: is a form") == .say("TO 1: is a form"))
+    }
+}
+
+private actor Seen {
+    var all: [String] = [], end: Runner.Outcome?, began = false
+    func add(_ s: String) { all.append(s) }
+    func isFirst() -> Bool { defer { began = true }; return !began }
+    func ended(_ outcome: Runner.Outcome) { end = outcome }
+}
+
+private actor Told {
+    var all: [String] = []
+    func add(_ s: String) { all.append(s) }
+}
+
+/// Something happens while it thinks about its first answer.
+private final class ThinkingSession: Session, @unchecked Sendable {
+    private var replies: [String], meanwhile: (@Sendable () async -> Void)?
+    var heard: [String] = []
+    init(_ replies: [String], meanwhile: @escaping @Sendable () async -> Void) { (self.replies, self.meanwhile) = (replies, meanwhile) }
+    func ask(_ text: String, seeing pictures: [Picture]) async throws -> String {
+        heard.append(text)
+        if let now = meanwhile { meanwhile = nil; await now() }
+        return replies.removeFirst()
+    }
+    func close() {}
 }

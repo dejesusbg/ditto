@@ -59,7 +59,7 @@ struct JobPill: View {
 
     @ViewBuilder private var content: some View {
         switch job.state {
-        case .listening, .transcribing, .processing, .working: voice.transition(Self.settle)
+        case .listening, .transcribing, .processing, .working, .looking: voice.transition(Self.settle)
         case .ready:
             HStack(spacing: Design.pt(8)) {
                 line("Hold"); KeyChip(label: key.name); line("and say it")
@@ -89,6 +89,7 @@ struct JobPill: View {
             .padding(.leading, Design.pt(18)).padding(.trailing, Design.pt(8)).padding(.vertical, Design.pt(11)).transition(Self.swap)
         case .error(let why): message(.circleAlert, why).modifier(Nudge()).transition(Self.swap)
         case .noTool(let why): message(.unplug, why).transition(Self.swap)
+        case .hidden: message(.eyeOff, job.state.words).transition(Self.swap)
         case .stopped: message(.circleStop, "Stopped").transition(Self.swap)
         case .limit(let name, let back): message(.hourglass, "\(name) limit reached", detail: back).transition(Self.swap)
         case .needsAction(let need):
@@ -124,6 +125,8 @@ struct JobPill: View {
         let isWorking = job.state.isRunning
         // What was said stays up while Ditto thinks about it, so it's clear what it heard.
         let hasSpeech = job.state == .transcribing || job.state == .processing && !job.said.isEmpty
+        var isLooking = false
+        if case .looking = job.state { isLooking = true }
         let mode: Indicator.Mode = !isWorking ? .voice : hovered && (hasSpeech || job.state.words != "") ? .stop : .dots
         return HStack(spacing: Design.pt(12)) {
             if hasSpeech {
@@ -131,16 +134,22 @@ struct JobPill: View {
             } else if case .working(let status) = job.state {
                 line(status).lineLimit(1).truncationMode(.tail).frame(maxWidth: Design.transcript).fixedSize()
                     .contentTransition(.opacity).transition(Self.swap)
+            } else if case .looking = job.state {
+                HStack(spacing: Design.pt(8)) {
+                    Eye()
+                    line(job.state.words).lineLimit(1).truncationMode(.tail).frame(maxWidth: Design.transcript).fixedSize()
+                }
+                .transition(Self.swap)
             }
             HStack(spacing: Design.pt(6)) {
-                if others > 0, case .working = job.state { KeyChip(label: "+\(others)").transition(Self.swap) }
+                if others > 0, job.state.isRunning, !job.state.words.isEmpty { KeyChip(label: "+\(others)").transition(Self.swap) }
                 Button { act(job, .stop) } label: { Indicator(mode: mode, level: job.level, tall: job.state == .listening) }
                     .buttonStyle(Pressed())
                     .disabled(!isWorking)
                     .accessibilityLabel(isWorking ? "Stop" : "Listening")
             }
         }
-        .padding(.leading, Design.pt(job.state.words.isEmpty && !hasSpeech ? 8 : 18))
+        .padding(.leading, Design.pt(job.state.words.isEmpty && !hasSpeech ? 8 : isLooking ? 16 : 18))
         .padding(.trailing, Design.pt(8))
         .frame(height: Design.height)
     }

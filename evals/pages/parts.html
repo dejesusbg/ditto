@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><title>Seat map</title>
+<style>body { font: 16px/1.5 system-ui; margin: 24px } iframe { border: 1px solid #ccc; width: 480px; height: 150px; display: block; margin: 12px 0 }</style>
+<h1>Pick a seat</h1>
+<p>Seats are drawn below. The form next to it comes from this site, and the payment from another.</p>
+<canvas id="map" width="420" height="160"></canvas>
+<iframe id="own" title="Passenger" srcdoc="<!doctype html><style>body{font:16px system-ui}</style><form action='/parts.html'><label>Passenger name <input name=passenger></label> <button>Save the name</button></form><script>document.querySelector('form').onsubmit=e=>{e.preventDefault();parent.document.title='Saved '+e.target.passenger.value}</script>"></iframe>
+<iframe id="other" title="Payment" src="http://pay.example/login.html"></iframe>
+<seat-list></seat-list> <seat-price></seat-price>
+<script>
+  const g = map.getContext('2d'); for (let i = 0; i < 40; i++) { g.fillStyle = i % 7 ? '#1b9aaa' : '#ccc'; g.fillRect(10 + (i % 10) * 40, 10 + Math.floor(i / 10) * 38, 30, 28) }
+  customElements.define('seat-list', class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: 'open' }).innerHTML = '<style>button{padding:8px}</style><p>Free seats</p><button>Seat 14C</button><label>Meal <select><option>None</option><option>Vegetarian</option></select></label><slot></slot>'; this.shadowRoot.querySelector('button').onclick = () => document.title = 'Seat 14C taken' } })
+  customElements.define('seat-price', class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: 'closed' }).innerHTML = '<div style="padding:12px;background:#eee">$240, closed to other scripts</div>' } })
+</script>

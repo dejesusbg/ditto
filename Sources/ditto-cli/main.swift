@@ -8,7 +8,10 @@ import Foundation
 //   --model <name>, --effort <e>    one of its models, and how hard it thinks
 //   --talk                          a conversation: one request per line, each knows the ones before
 //   --front <app>                   as if that app were in front, for requests about "this"
+//   --window <picture>              what that app's window shows, to try requests about one. Only the app looks at real windows
+//   --meanwhile <seconds> <words>   say this too, that long after it has begun (more than once if needed)
 //   --fresh                         don't use or save what worked before
+//   --held <seconds>                as if it took that long to say: the model's CLI starts meanwhile, as it does in the app
 //   --audio <file>                  take the request from a recording
 //   --heard                         only write down what's said in it
 //   --locale <id>                   the recording's language (default: this Mac's)
@@ -33,7 +36,12 @@ let with = value("--with")
 guard let provider = with.map(Provider.init(rawValue:)) ?? settings.provider(in: path) else { print("--with takes claude, codex or agy"); exit(2) }
 let model = value("--model") ?? settings.model(for: provider), effort = value("--effort") ?? settings.effort(for: provider)
 let locale = value("--locale").map(Locale.init(identifier:)) ?? settings.locale
-let audio = value("--audio"), front = value("--front")
+var meanwhile: [(after: Double, words: String)] = []
+while let i = args.firstIndex(of: "--meanwhile"), args.indices.contains(i + 2) {
+    meanwhile.append((Double(args[i + 1]) ?? 0, args[i + 2]))
+    args.removeSubrange(i...(i + 2))
+}
+let audio = value("--audio"), front = value("--front"), shown = value("--window"), held = value("--held").flatMap(Double.init) ?? 0
 
 if args.first == "--help" { args = ["help"] }
 if let first = args.first, Own.words.contains(first) {
@@ -44,6 +52,9 @@ guard !Own.inRequest else { print("✗ ditto-cli only changes Ditto's own settin
 let box = Toolbox.scan(path: path)
 var runner = Runner(box: box, shell: Shell(path: path))
 runner.planOnly = plan
+runner.judging = { try ModelSession(provider, path: path, model: model, effort: effort, system: Judge.system) }
+if let shown { runner.eyes = .file(URL(filePath: shown)) }
+let window = shown == nil ? nil : front.map { Window(id: 0, app: $0, bundle: $0.lowercased()) }
 if fresh {
     runner.recipes = Recipes(file: FileManager.default.temporaryDirectory.appending(path: "ditto-\(UUID().uuidString).jsonl"))
     runner.names = Names(file: FileManager.default.temporaryDirectory.appending(path: "ditto-\(UUID().uuidString).txt"))
@@ -56,15 +67,20 @@ if fresh {
 }
 
 @MainActor func handle(_ request: String) async throws -> Bool {
-    let session = try ModelSession(provider, path: path, model: model, effort: effort, system: Prompt.system(box))
+    let session = HeadStart(try ModelSession(provider, path: path, model: model, effort: effort, system: Prompt.system(box)))
     defer { session.close() }
+    try await Task.sleep(for: .seconds(held))
     let started = Date()
-    let outcome = await runner.run(request, session: session, frontApp: front, onEvent: { event in
+    let outcome = await runner.run(request, session: session, frontApp: front, window: window, onEvent: { event in
         switch event {
         case .status(let s): print("… \(s)")
+        case .looking(let app): print("… Looking at \(app)")
         case .command(let c): if verbose || plan { print("$ \(c)") }
         case .output(let o): if verbose { print("  [\(o.code)] \(o.text.prefix(1500))") }
+        case .refused(let why): if verbose { print("  ! \(why.prefix(400))") }
         case .another(let words): await Later.add(words)
+        case .told(let words, _): print("… (heard: \(words))")
+        case .stop: session.close()
         }
     }, ask: { question, command in
         print(question.replacingOccurrences(of: " | ", with: "\n") + (command.map { "\n$ \($0)\ny to do it, or say what you want instead: " } ?? "\n> "), terminator: "")
@@ -77,8 +93,10 @@ if fresh {
     case .done(let s): print("✓ \(s.replacingOccurrences(of: " | ", with: " "))  (\(time))")
     case .answer(let s): print("✓ \(s)  (\(time))")
     case .cant(let s): print("✗ Can't: \(s)  (\(time))")
+    case .hidden(let what): print("✗ Ditto never looks at \(what)")
     case .missing(let tool): print("✗ \(tool.name) isn't installed: \(tool.website)  (\(time))")
     case .declined, .unanswered: print("Left alone.")
+    case .passedOn: print("→ Passed on")
     case .failed(let s): print("✗ \(s)  (\(time))"); return false
     }
     if !Later.requests.isEmpty {
@@ -109,7 +127,15 @@ do {
         if heard { exit(0) }
     }
     guard !request.isEmpty else { print(Own.help); exit(2) }
+    let others = meanwhile.map { more in
+        Task {
+            try await Task.sleep(for: .seconds(more.after))
+            print("» \(more.words)")
+            return try await handle(more.words)
+        }
+    }
     let worked = try await handle(request)
+    for more in others { _ = try await more.value }
     if fresh, verbose, !runner.names.all().isEmpty { print("Would learn: \(runner.names.all().joined(separator: ", "))") }
     if !worked { exit(1) }
 } catch {

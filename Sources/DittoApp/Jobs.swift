@@ -11,6 +11,8 @@ final class Job: Identifiable {
         case ready
         case listening, transcribing, processing
         case working(String)
+        /// It has taken a picture of this app's window, and the model is reading it.
+        case looking(String)
         case confirm(question: String, details: String?)
         case question(String)
         case result(String, detail: String?)
@@ -18,6 +20,8 @@ final class Job: Identifiable {
         case copied, done
         case error(String)
         case noTool(String)
+        /// Something Ditto never looks at: an app, or "private windows".
+        case hidden(String)
         case stopped
         case needsAction(Need)
         case downloading(String, Double)
@@ -54,6 +58,10 @@ final class Job: Identifiable {
     @ObservationIgnored var task: Task<Void, Never>?
     @ObservationIgnored var session: HeadStart?
     @ObservationIgnored var provider = Provider.claude
+    /// What the user had in front when they let go of the key.
+    @ObservationIgnored fileprivate var front: (app: String?, window: Window?)?
+    /// The browser tab they had open when they pressed it. They can go to another one while they're still talking.
+    @ObservationIgnored fileprivate var tab: Task<Page.Tab?, Never>?
     /// Something only the user can fix, noticed while a command ran.
     @ObservationIgnored var need: Need?
     /// Where it goes back to instead of leaving (the setup card).
@@ -73,7 +81,7 @@ final class Job: Identifiable {
         case .setup(.welcome, _, _): return TalkKey.allCases.map { Choice(id: $0.rawValue, title: $0.symbol, key: ModifierKey($0)) }
         case .setup(.chooseAI(let all), _, _): options = all.map { ($0.rawValue, $0 == .codex ? "ChatGPT" : $0.name) }
         case .setup(.language(let all), _, _): options = all.map { ($0.id, $0.name) }
-        case .tool(.choice(_, _, let all)): options = all.map { ($0.id, $0.name) }
+        case .tool(let card): options = card.options.map { ($0.id, $0.name) }
         case .rate: options = Ratings.Rating.allCases.map { ($0.rawValue, $0.rawValue.capitalized) }
         default: return []
         }
@@ -187,12 +195,16 @@ extension Job.State {
         case .tool: 18
         case .rate: 19
         case .sorry: 20
+        case .looking: 21
+        case .hidden: 22
         }
     }
 
     var words: String {
         switch self {
         case .working(let s), .answer(let s), .error(let s), .noTool(let s), .question(let s): s
+        case .looking(let app): "Looking at \(app)"
+        case .hidden(let what): "Ditto never looks at \(what)"
         case .confirm(let q, let d): q + (d ?? "")
         case .result(let s, let d): s + (d ?? "")
         case .downloading(let s, _): s
@@ -207,7 +219,7 @@ extension Job.State {
 
     var isRunning: Bool {
         switch self {
-        case .processing, .working: true
+        case .processing, .working, .looking: true
         default: false
         }
     }
@@ -215,7 +227,7 @@ extension Job.State {
     /// How long it stays. nil = until something happens.
     var life: TimeInterval? {
         switch self {
-        case .listening, .transcribing, .processing, .working, .confirm, .downloading, .tool: nil
+        case .listening, .transcribing, .processing, .working, .looking, .confirm, .downloading, .tool: nil
         case .ready: 6
         case .result(let s, let d): 2.2 + Double(s.count + (d?.count ?? 0)) / 30
         case .answer(let s): 4 + Double(s.count) / 18
@@ -223,6 +235,7 @@ extension Job.State {
         case .done: 0.9
         case .stopped: 1.5
         case .error(let s), .noTool(let s): 2.5 + Double(s.count) / 30
+        case .hidden: 3.5
         case .needsAction: 10
         case .limit: 5
         case .setup(let step, _, _): step == .allSet ? 12 : nil
@@ -277,8 +290,6 @@ final class Jobs {
     @ObservationIgnored private var format: AVAudioFormat?
     @ObservationIgnored private var listener: Listener?
     @ObservationIgnored private let whisper = Whisper()
-    /// Whisper, for this recording.
-    @ObservationIgnored private var second: Whisper?
     @ObservationIgnored private var current: Job?
     @ObservationIgnored private let talk = Conversation()
 
@@ -468,13 +479,18 @@ final class Jobs {
         }
         // While Ditto waits for an answer, what's said is that answer.
         let asking = list.first { $0.isWaiting }
-        let listener = Listener(locale: locale)
         let practice = setupJob.flatMap { card in
             if case .setup = card.state { return card }
             return card.state.isOver ? card : nil
         }
         let job = asking ?? practice ?? Job(.listening)
-        (job.settled, job.guess, job.said, job.level) = ("", "", "", 0)
+        (job.settled, job.guess, job.said, job.level, job.front) = ("", "", "", 0, nil)
+        job.tab = runner.tab(front: front.app)
+        let place = settings.whisper(in: path)
+        let listener = Listener(locale: locale, whisper: place == nil ? nil : whisper, names: Names().worthHearing(in: box)) { [weak self, weak job] words in
+            guard let self, let job, asking == nil else { return false }
+            return await begin(job, words)
+        }
         do {
             try listener.start(format: format, onLevel: { [weak job] level in
                 Task { @MainActor in
@@ -493,7 +509,7 @@ final class Jobs {
             return
         }
         // It loads while the user talks.
-        second = settings.whisper(in: path).map { place in whisper.wake(place); return whisper }
+        if let place { whisper.wake(place) }
         if asking == nil {
             // Started now, so the CLI is ready by the time the user stops talking. After the microphone,
             // so the first word isn't lost.
@@ -518,13 +534,13 @@ final class Jobs {
         guard let listener, let job = current else { return }
         self.listener = nil
         current = nil
-        let front = NSWorkspace.shared.frontmostApplication?.localizedName
+        // Remembered now, so it's still the right one after the user has moved on.
+        job.front = front
         job.said = (job.settled + job.guess).trimmingCharacters(in: .whitespaces)
         job.state = .processing
-        let (second, names) = (second, Names().worthHearing(in: box))
         if let asked = job.asked {
             Task { [weak self] in
-                let text = (try? await listener.finish(second, names: names)) ?? ""
+                let text = (try? await listener.finish()) ?? ""
                 if text.isEmpty {
                     job.askAgain()
                     self?.show(.error("Didn’t catch that. Try again."))
@@ -533,14 +549,14 @@ final class Jobs {
             return
         }
         job.task = Task { [weak self] in
-            let text = (try? await listener.finish(second, names: names, early: { [weak self] in await self?.begin(job, $0, front: front) ?? false })) ?? ""
+            let text = (try? await listener.finish()) ?? ""
             guard !text.isEmpty else {
                 job.session?.close()
                 self?.finish(job, .error("Didn’t catch that. Try again."))
                 return
             }
             (job.request, job.said) = (text, text)
-            await self?.run(job, front: front)
+            await self?.run(job)
         }
     }
 
@@ -556,26 +572,37 @@ final class Jobs {
 
     // MARK: Doing
 
-    private var runner: Runner { Runner(box: box, shell: Shell(path: path), talk: talk) }
+    private var runner: Runner {
+        var runner = Runner(box: box, shell: Shell(path: path), talk: talk)
+        let provider = provider, model = settings.model(for: provider), effort = settings.effort(for: provider)
+        runner.judging = { [path] in try ModelSession(provider, path: path, model: model, effort: effort, system: Judge.system) }
+        return runner
+    }
 
     private func newSession(_ provider: Provider) throws -> ModelSession {
         try ModelSession(provider, path: path, model: settings.model(for: provider), effort: settings.effort(for: provider), system: Prompt.system(box))
     }
 
-    /// Whisper is still listening. The model can start on Apple's words, unless Ditto knows them well enough to go ahead
-    /// (not with a number: fifteen and fifty sound alike).
-    private func begin(_ job: Job, _ text: String, front: String?) async -> Bool {
-        if runner.proven(text) != nil, !text.contains(where: \.isNumber) { return true }
-        if job.provider == .claude, let spare = try? newSession(job.provider) { job.session?.begin(await runner.opening(text, frontApp: front), spare: spare) }
+    private var front: (app: String?, window: Window?) { (NSWorkspace.shared.frontmostApplication?.localizedName, Window.front()) }
+
+    /// The key may still be down, or Whisper listening. The model can start on these words, unless Ditto knows them well enough to go
+    /// ahead without it. Nothing it says is done before the words are final and the same.
+    private func begin(_ job: Job, _ text: String) async -> Bool {
+        if let isSure = runner.isSure(text) { return isSure }
+        guard job.provider == .claude else { return false }
+        let (app, window) = job.front ?? front
+        let opening = await runner.opening(text, frontApp: app, window: window, tab: job.tab)
+        // More was said in the meantime.
+        if !Task.isCancelled { job.session?.begin(opening) { try newSession(job.provider) } }
         return false
     }
 
-    private func run(_ job: Job, front: String?) async {
+    private func run(_ job: Job) async {
         guard let session = job.session else { return }
         let provider = job.provider
         (job.report.provider, job.report.model) = (provider.name, settings.model(for: provider) ?? provider.cheapest)
         (job.report.effort, job.report.language) = (settings.effort(for: provider) ?? Provider.lowest, settings.localeName + (settings.whisper(in: path) == nil ? "" : " with Whisper"))
-        let outcome = await runner.run(job.request, session: session, frontApp: front, onEvent: { [weak self] event in
+        let outcome = await runner.run(job.request, session: session, frontApp: job.front?.app, window: job.front?.window, tab: job.tab, onEvent: { [weak self] event in
             await self?.heard(event, from: job)
         }, ask: { [weak self] question, command in
             await self?.ask(job, question, command) ?? .no
@@ -585,10 +612,12 @@ final class Jobs {
     }
 
     private func end(_ job: Job, _ outcome: Runner.Outcome) {
+        // The words are on the other one's pill now.
+        if outcome == .passedOn { leave(job); return }
         job.report.end = switch outcome {
         case .done, .answer: .fine
-        case .cant, .missing: .cant
-        case .declined, .unanswered: .declined
+        case .cant, .missing, .hidden: .cant
+        case .declined, .unanswered, .passedOn: .declined
         case .failed(let why): .failed(why)
         }
         last = job.report
@@ -603,8 +632,9 @@ final class Jobs {
             finish(job, what == "Done" ? .done : .result(what, detail: detail))
         case .answer(let s): finish(job, .answer(s))
         case .cant(let s): finish(job, job.need.map(Job.State.needsAction) ?? .noTool(s))
+        case .hidden(let what): finish(job, .hidden(what))
         case .missing(let tool): finish(job, .needsAction(.get(tool)))
-        case .declined, .unanswered: leave(job)
+        case .declined, .unanswered, .passedOn: leave(job)
         case .failed(let s): finish(job, job.need.map(Job.State.needsAction) ?? Self.state(for: s, from: job.provider))
         }
     }
@@ -615,20 +645,30 @@ final class Jobs {
         case .output(let out):
             job.report.ended(out.code)
             job.need = Blocked(out).map(Need.init) ?? (out.ok ? nil : job.need)
+        case .looking(let app): if !job.state.isOver { (job.state, job.said) = (.looking(app), "") }
         case .command(let command): job.report.ran(command)
+        case .refused: break
         case .another(let words): start(words)
+        case .told(let words, let isAnswer):
+            if isAnswer { job.reply(.said(words)); return }
+            guard !job.state.isOver else { return }
+            (job.state, job.said) = (.processing, words)
+            // Of several that are at work, this is the one to show now.
+            if let i = list.firstIndex(where: { $0 === job }), i < list.count - 1 { list.append(list.remove(at: i)) }
+        case .stop: act(job, .stop)
         }
     }
 
     /// Something else that was said while a question waited. It gets a pill of its own, and the question stays.
     private func start(_ request: String) {
         lookAgain()
-        let provider = provider, front = NSWorkspace.shared.frontmostApplication?.localizedName
+        let provider = provider, front = front
         do {
             let session = HeadStart(try newSession(provider))
             let job = show(.processing)
-            (job.session, job.provider, job.request, job.said) = (session, provider, request, request)
-            job.task = Task { [weak self] in await self?.run(job, front: front) }
+            (job.session, job.provider, job.request, job.said, job.front) = (session, provider, request, request, front)
+            job.tab = runner.tab(front: front.app)
+            job.task = Task { [weak self] in await self?.run(job) }
         } catch { show(Self.state(for: error.localizedDescription, from: provider)) }
     }
 

@@ -1,0 +1,3 @@
+#!/bin/zsh
+# Reads and uses the web page that's open in Chrome or Safari: page read. Ditto does it itself, and asks before anything is pressed.
+exec ditto-cli page "$@"

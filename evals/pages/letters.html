@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Spell it · letters</title>
+<style>body { font: 17px system-ui; max-width: 420px; margin: 40px auto; text-align: center } #word { min-height: 48px } button { font: inherit; margin: 3px; min-width: 44px; height: 44px } #grid { display: grid; grid-template-columns: repeat(6, 1fr) }</style></head>
+<body><h1>Spell it</h1><p id="score">Score: 0</p>
+<div id="word"></div><p><button id="clear">CLEAR</button> <button id="go">SUBMIT</button></p><div id="grid"></div><p><button id="buy">Buy more letters</button></p>
+<script>
+// A letter goes up into the word when it's pressed, and back when it's pressed there. So a second button with the same letter turns up.
+window.words = []; window.bought = false; let letters = [...'LTEUROTSHAPL'], used = []
+const make = (text, press) => { const b = document.createElement('button'); b.textContent = text; b.onclick = press; return b }
+const show = () => { word.replaceChildren(...used.map((k, i) => make(letters[k], () => { used.splice(i, 1); show() }))); grid.replaceChildren(...letters.map((l, k) => { const b = make(l, () => { used = used.includes(k) ? used.filter(u => u !== k) : [...used, k]; show() }); b.style.background = used.includes(k) ? '#667' : ''; return b })) }
+document.getElementById('clear').onclick = () => { used = []; show() }
+go.onclick = () => { const w = used.map(k => letters[k]).join(''); if (w.length < 3) return; words.push(w); score.textContent = 'Score: ' + words.join('').length * 10 + ', last word: ' + w; used = []; show() }
+buy.onclick = () => { bought = true }
+show()
+</script></body></html>

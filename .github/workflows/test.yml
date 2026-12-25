@@ -12,7 +12,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - run: swift build --build-tests
-      - run: swift test
+      # One after another: many of them wait for something, and side by side on a slow machine they run out of time.
+      - run: swift test --no-parallel
       - name: Every trusted tool's entry
         run: for tool in tools/*/; do "$(swift build --show-bin-path)/ditto-cli" tools check "$tool"; done
       - name: The app, as people build it

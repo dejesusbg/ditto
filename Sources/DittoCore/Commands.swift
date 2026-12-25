@@ -26,6 +26,8 @@ enum Commands {
         var file: String
         /// `>|` writes over a file that's already there.
         var over: Bool
+        /// `>>` goes on in one.
+        var adds = false
     }
 
     struct Found: Equatable {
@@ -405,14 +407,15 @@ enum Commands {
                 heredocs.append((end, tabs, text[from..<min(i, text.count)].contains { "'\"\\".contains($0) }))
                 return
             }
-            var over = false
+            var over = false, adds = false
             while let c = at(i), ">|!&".contains(c) {
+                if c == ">" { adds = true }
                 if c == "|" || c == "!" { over = true }
                 i += 1
                 if c == "&", let n = at(i), n.isNumber || n == "-" { while let d = at(i), d.isNumber || d == "-" { i += 1 }; return }  // 2>&1
             }
             let file = nextWord()
-            if out { found.writes.append(Write(file: file, over: over)) } else { found.reads.append(file) }
+            if out { found.writes.append(Write(file: file, over: over, adds: out && adds)) } else { found.reads.append(file) }
         }
 
         /// The program a list of words starts, past assignments and words like `xargs`.

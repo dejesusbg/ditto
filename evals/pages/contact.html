@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Contact us · Norte Cycles</title>
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui; color: #1d2433; background: #f6f7f9 }
+  header, footer { background: #fff; padding: 16px 32px; display: flex; gap: 24px; align-items: center; border-bottom: 1px solid #e3e6eb }
+  footer { border: 0; border-top: 1px solid #e3e6eb; color: #5b6475; font-size: 14px }
+  a { color: #1a56c4 }
+  main { max-width: 640px; margin: 32px auto; background: #fff; padding: 32px; border-radius: 12px; box-shadow: 0 1px 3px #0002 }
+  label, legend { display: block; font-weight: 600; margin: 16px 0 4px } fieldset { border: 0; padding: 0; margin: 0 }
+  input:not([type=radio]):not([type=checkbox]), select, textarea { box-sizing: border-box; width: 100%; padding: 10px; border: 1px solid #b8bfcc; border-radius: 6px; font: inherit }
+  .choice label { display: inline-block; font-weight: 400; margin: 0 16px 0 0 } .agree { font-weight: 400 }
+  button { margin-top: 24px; padding: 12px 24px; border: 0; border-radius: 6px; background: #1a56c4; color: #fff; font: inherit; cursor: pointer }
+  .extra { position: absolute; left: -9999px } .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap }
+</style>
+<header><strong>Norte Cycles</strong><nav><a href="/prices.html">Prices</a> <a href="/article.html">Journal</a> <a href="/contact.html" aria-current="page">Contact</a></nav></header>
+<main>
+  <h1>Contact us</h1>
+  <p>We answer within two working days. Fields with <abbr title="required">*</abbr> are required.</p>
+  <form id="contact" action="/contact.html" method="post">
+    <label for="name">Full name *</label><input id="name" name="name" autocomplete="name" required>
+    <label for="email">Email *</label><input id="email" name="email" type="email" placeholder="you@example.com" required>
+    <label for="phone">Phone</label><input id="phone" name="phone" type="tel" maxlength="20">
+    <label for="country">Country</label><select id="country" name="country"></select>
+    <label for="day">Preferred day</label><input id="day" name="day" type="date">
+    <fieldset class="choice"><legend>How should we answer?</legend>
+      <label><input type="radio" name="by" value="mail" checked> By email</label><label><input type="radio" name="by" value="phone"> By phone</label><label><input type="radio" name="by" value="no"> No answer needed</label></fieldset>
+    <label for="message">Message *</label><textarea id="message" name="message" rows="5" maxlength="500" required></textarea>
+    <div class="extra" aria-hidden="true"><label for="website">Website</label><input id="website" name="website" tabindex="-1" autocomplete="off"></div>
+    <label class="agree"><input type="checkbox" name="news" value="1"> Send me news once a month</label>
+    <button type="submit">Send message</button>
+  </form>
+  <section id="received" hidden><h2>Thank you, we got your message</h2><dl></dl></section>
+</main>
+<footer>Norte Cycles, 14 Harbour Street <a href="/privacy.html">Privacy</a> <a href="mailto:hello@norte.example">hello@norte.example</a></footer>
+<script>
+  const countries = 'Argentina,Australia,Austria,Belgium,Bolivia,Brazil,Canada,Chile,Colombia,Costa Rica,Croatia,Cuba,Czechia,Denmark,Ecuador,Egypt,Finland,France,Germany,Ghana,Greece,Guatemala,Honduras,Hungary,Iceland,India,Ireland,Italy,Jamaica,Japan,Kenya,Mexico,Morocco,Netherlands,New Zealand,Nigeria,Norway,Panama,Paraguay,Peru,Poland,Portugal,Romania,South Africa,South Korea,Spain,Sweden,Switzerland,Turkey,Ukraine,United Kingdom,United States,Uruguay,Venezuela'
+  const select = document.getElementById('country'); select.add(new Option('Choose a country', '')); countries.split(',').forEach((c, i) => select.add(new Option(c, 'c' + i)))
+  document.getElementById('contact').addEventListener('submit', e => {
+    e.preventDefault()
+    const sent = Object.fromEntries(new FormData(e.target)), list = document.querySelector('#received dl')
+    for (const [k, v] of Object.entries(sent)) { const a = document.createElement('dt'), b = document.createElement('dd'); a.textContent = k; b.textContent = v || '(empty)'; list.append(a, b) }
+    e.target.hidden = true; document.getElementById('received').hidden = false; document.title = 'Message sent · Norte Cycles'; window.sent = sent
+  })
+</script>

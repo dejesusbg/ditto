@@ -10,10 +10,13 @@ public struct Picture: Sendable, Equatable {
     public init(jpeg: Data) { self.jpeg = jpeg }
 }
 
-/// What the model asked to see: the files whose paths a command printed. Only those, and never the screen.
+/// What the model asked to see: the files whose paths a command printed. Only those. The window in front is
+/// something else: see `Eyes`.
 struct Sight: Sendable {
     /// Longest side. What's in a design or a scan can still be read, and it costs little.
     static let side = 1280
+    /// A window has smaller letters.
+    static let windowSide = 1568
     static let most = 8
 
     var pictures: [Picture] = []
@@ -44,6 +47,11 @@ struct Sight: Sendable {
             }
         }
         return found
+    }
+
+    /// `window` or `clipboard`, also when it's written as a command that prints it.
+    static func word(_ command: String) -> String? {
+        command.wholeMatch(of: /\s*(?:(?:echo|print|printf)\s+)?["'`]?(window|clipboard)["'`]?\s*/).map { String($0.1) }
     }
 
     /// The files, if a command is nothing but their paths: some models leave out the `echo`.
@@ -97,7 +105,7 @@ struct Sight: Sendable {
 
     // MARK: Making them small
 
-    private static func load(_ file: URL) -> (Picture, String)? {
+    static func load(_ file: URL) -> (Picture, String)? {
         if let source = CGImageSourceCreateWithURL(file as CFURL, nil), let loaded = load(source) { return loaded }
         // SVG, which ImageIO doesn't read.
         guard let image = NSImage(contentsOf: file), image.size.width > 0, image.size.height > 0 else { return nil }
@@ -125,7 +133,7 @@ struct Sight: Sendable {
     }
 
     /// Whatever is see-through goes on grey, where both white and black text can be read.
-    private static func flat(_ image: CGImage) -> Picture? {
+    static func flat(_ image: CGImage) -> Picture? {
         guard let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                       bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
         let box = CGRect(x: 0, y: 0, width: image.width, height: image.height)

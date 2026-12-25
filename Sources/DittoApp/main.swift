@@ -136,6 +136,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let tools = NSMenuItem(title: "Tools", action: nil, keyEquivalent: "")
         tools.submenu = toolsMenu()
         menu.addItem(tools)
+        if let looks = looksMenu() {
+            let windows = NSMenuItem(title: "Windows It May Look At", action: nil, keyEquivalent: "")
+            windows.submenu = looks
+            menu.addItem(windows)
+        }
         menu.addItem(.separator())
         menu.addItem(updates.item())
         let rate = MenuAction("Ask How Ditto Is Doing") { [jobs] in jobs.settings.asksToRate.toggle() }
@@ -191,6 +196,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 item.state = .on
                 menu.addItem(item)
             }
+        }
+        return menu
+    }
+
+    /// The apps the user said yes to with "Whenever I Ask". nil = none.
+    private func looksMenu() -> NSMenu? {
+        let store = SetupStore(), looks = store.looks.sorted { $0.value.localizedStandardCompare($1.value) == .orderedAscending }
+        guard !looks.isEmpty else { return nil }
+        let menu = NSMenu()
+        menu.addItem(.sectionHeader(title: "Only When You Ask"))
+        for (bundle, name) in looks {
+            let item = MenuAction(name) { store.forgetLook(at: bundle) }
+            item.subtitle = "Click to make Ditto ask again"
+            item.state = .on
+            menu.addItem(item)
         }
         return menu
     }

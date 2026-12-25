@@ -9,6 +9,8 @@ public struct SetupStore: Sendable {
         var allowed: [String] = []
         /// Trusted tools where Ditto guessed how the user works and they said "Not now". Next time it asks.
         var unsure: [String]?
+        /// Apps whose windows Ditto may look at whenever the user asks about what's in front: their names, by bundle identifier.
+        var looks: [String: String]?
     }
 
     public var file: URL
@@ -39,6 +41,11 @@ public struct SetupStore: Sendable {
     func isUnsure(_ tool: Trusted) -> Bool { load().unsure?.contains(tool.id) == true }
     func setUnsure(_ tool: Trusted) { save { $0.unsure = ($0.unsure ?? []).filter { $0 != tool.id } + [tool.id] } }
     public func allow(_ command: String) { save { if !$0.allowed.contains(command) { $0.allowed.append(command) } } }
+    func mayLook(at window: Window) -> Bool { load().looks?[window.bundle] != nil }
+    func allowLook(at window: Window) { save { $0.looks = ($0.looks ?? [:]).merging([window.bundle: window.app]) { $1 } } }
+    /// Their names, by bundle identifier.
+    public var looks: [String: String] { load().looks ?? [:] }
+    public func forgetLook(at bundle: String) { save { $0.looks?[bundle] = nil } }
     /// Ditto asks again the next time.
     public func forget(_ name: String) { save { $0.ready[name] = nil; $0.allowed.removeAll { $0 == name } } }
 }
@@ -47,7 +54,24 @@ public struct SetupStore: Sendable {
 public struct Onboarding: Sendable {
     public enum Card: Sendable, Equatable {
         case choice(title: String, line: String, options: [Option])
-        case step(title: String, line: String, button: String, at: Int, of: Int)
+        /// `note`: what the user should know before they do it.
+        case step(title: String, line: String, button: String, at: Int, of: Int, note: String? = nil)
+        /// May it look at this app's window? `to`: who gets the picture.
+        case look(app: String, to: String)
+
+        /// What can be chosen on it.
+        public var options: [Option] {
+            switch self {
+            case .choice(_, _, let options): options
+            case .look: [Option(id: "once", name: "Just Once"), Option(id: Self.always, name: "Whenever I Ask")]
+            case .step: []
+            }
+        }
+
+        static let always = "always"
+        /// macOS keeps a list of its own.
+        public static let screenAccess = Card.step(title: "One last thing for macOS", line: "In System Settings, turn on Ditto under\nScreen & System Audio Recording.", button: "Open Settings", at: 0, of: 1,
+                                            note: "macOS calls it recording. Ditto takes one picture of one window, and only when you say so.")
     }
 
     public struct Option: Sendable, Equatable {
@@ -115,7 +139,7 @@ public struct Onboarding: Sendable {
             var running: Task<Void, Never>?
             defer { running?.cancel() }
             steps: while true {
-                let card = Card.step(title: title, line: line, button: step.button ?? "Continue", at: cards.firstIndex(of: step) ?? 0, of: cards.count)
+                let card = Card.step(title: title, line: line, button: step.button ?? "Continue", at: cards.firstIndex(of: step) ?? 0, of: cards.count, note: step.note)
                 switch await show(card, { if await passes(step) { return true }; return trouble.why != nil }) {
                 case .met:
                     guard let why = trouble.why, await !passes(step) else { break steps }

@@ -15,3 +15,4 @@ EOF
 - Write it as the user would say it to that person ("tell her I'll be late" is "I'll be late"), in the language the user just spoke.
 - It can't read chats, call or send files.
 - If the user says it wasn't sent: SAY that WhatsApp only lets them send it, with Return in the chat.
+- Only when they ask to send something or to message somebody. "Write a reply to this" is only the text: put it on the clipboard with `pbcopy`, and don't look up who it's for.

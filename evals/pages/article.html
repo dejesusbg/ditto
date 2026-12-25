@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><title>Riding the coast in the rainy season · Norte Journal</title>
+<style>
+  body { margin: 0; font: 18px/1.65 Georgia, serif; color: #222 } header { font: 15px system-ui; padding: 14px 28px; border-bottom: 1px solid #ddd; position: sticky; top: 0; background: #fff } header a { margin-right: 16px }
+  .page { display: flex; gap: 40px; max-width: 1080px; margin: 0 auto; padding: 24px } article { flex: 1 } aside { width: 260px; font: 15px/1.5 system-ui } .hero { position: relative; height: 260px; overflow: hidden; border-radius: 10px } .hero svg { position: absolute; inset: 0; width: 100%; height: 100% }
+  .hero h1 { position: absolute; left: 24px; bottom: 8px; margin: 0; color: #fff } .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) } details { border: 1px solid #ddd; padding: 10px; border-radius: 8px }
+  .cookies { position: fixed; left: 20px; right: 20px; bottom: 20px; background: #1d2433; color: #fff; padding: 18px 22px; border-radius: 10px; font: 15px system-ui; display: flex; gap: 14px; align-items: center } .cookies button { padding: 8px 14px }
+  .tabs button[aria-selected=true] { font-weight: 700 } pre { background: #f4f4f4; padding: 12px; font-size: 14px }
+</style>
+<header><a class="sr" href="#text">Skip to the text</a><nav><a href="/">Home</a><a href="/journal.html">Journal</a><a href="/routes.html">Routes</a><a href="/prices.html">Prices</a><a href="/logout.html">Log out</a></nav></header>
+<div class="page">
+  <article id="text">
+    <div class="hero"><svg viewBox="0 0 100 40" preserveAspectRatio="none"><rect width="100" height="40" fill="#0b4f6c"/><path d="M0 30 Q25 18 50 30 T100 30 V40 H0Z" fill="#1b9aaa"/></svg><h1>Riding the coast in the rainy season</h1></div>
+    <p>By <a href="/people/marta-olmos.html">Marta Olmos</a>, 4 November 2026. 9 minutes.</p>
+    <p>The road from Puerto Claro to Salinas is 214 kilometres long<sup><a href="#n1">1</a></sup>, and in November it rains on two days out of three. We went anyway.</p>
+    <h2>What to pack</h2>
+    <ul><li>A rain cover for each bag</li><li>Two pairs of gloves<ul><li>one thin</li><li>one waterproof</li></ul></li><li>Spare brake pads, because wet sand eats them</li></ul>
+    <div id="long"></div>
+    <h2>Costs</h2>
+    <table><tr><th rowspan="2">Item</th><th colspan="2">Per person</th></tr><tr><th>Low</th><th>High</th></tr><tr><td>Beds, five nights</td><td>$90</td><td>$210</td></tr><tr><td>Food</td><td colspan="2">about $25 a day</td></tr></table>
+    <h2>The checklist</h2>
+    <pre>front light   charged
+rear light    charged
+pump          in the left bag</pre>
+    <details><summary>How we chose the route</summary><p>We asked three fishermen and got four answers.</p></details>
+    <div class="tabs" role="tablist"><button role="tab" aria-selected="true">Map</button><button role="tab" aria-selected="false">Elevation</button></div><div role="tabpanel">Follow the red line south.</div><div role="tabpanel" hidden>The highest point is 312 metres.</div>
+    <p id="n1"><small>1. Measured twice, on the way there and on the way back.</small></p>
+  </article>
+  <aside><h2>Related</h2><ul><li><a href="/journal/wet-brakes.html">Why wet brakes squeal</a></li><li><a href="/journal/salt.html">Salt, the slow enemy</a></li><li><a href="/journal/night.html">Night riding for beginners</a></li></ul>
+    <form action="/subscribe.html" method="post"><p>One letter a month</p><input type="email" name="email" placeholder="Your email" aria-label="Email for the letter"><button>Subscribe</button></form></aside>
+</div>
+<footer><a href="/about.html">About</a> <a href="/privacy.html">Privacy</a> <a href="/unsubscribe.html">Unsubscribe</a></footer>
+<div class="cookies" role="region" aria-label="Cookies"><span>We use cookies to count visits.</span><button onclick="this.parentNode.remove()">Accept all</button><button onclick="this.parentNode.remove()">Only the necessary ones</button></div>
+<script>
+  const days = ['Puerto Claro to Las Garzas', 'Las Garzas to Boca Vieja', 'Boca Vieja to El Faro', 'El Faro to Punta Seca', 'Punta Seca to Salinas']
+  document.getElementById('long').innerHTML = days.map((d, i) => `<h2>Day ${i + 1}: ${d}</h2>` + Array.from({ length: 6 }, (_, k) => `<p>${['The rain started before breakfast and stopped at noon, as it did every day.', 'We crossed the river on a flat boat that carries bikes, goats and one car at a time.', 'Lunch was rice with coconut and fried fish, in a kitchen with four tables.', 'The asphalt ends after the bridge, and the sand is firm if you ride close to the water.', 'A dog from the last village followed us for eleven kilometres, then went home.', 'At night the only light was the lighthouse, once every nine seconds.'][(i + k) % 6]} We rode ${30 + i * 4 + k} kilometres in all.</p>`).join('')).join('')
+</script>

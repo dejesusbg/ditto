@@ -89,7 +89,7 @@ enum Demo {
             job = jobs.show(.processing); await wait(0.8)
             job.state = .confirm(question: "Install figma-ds-cli for Figma?", details: "From npm. Read and edit the Figma file that's open."); await wait(1.8)
             job.state = .working("Installing figma-ds-cli"); await wait(1.4)
-            for card in tool { job.state = .tool(card); await wait(2) }
+            for card in tool.prefix(2) { job.state = .tool(card); await wait(2) }
             job.state = .processing; await wait(0.8); job.state = .result("Renamed 3 layers", detail: "in Figma"); await wait(3.4)
         }
 
@@ -119,7 +119,14 @@ enum Demo {
     private static let tool: [Onboarding.Card] = [
         .choice(title: "Where do you use Figma?", line: "You can change it in the menu bar.", options: [.init(id: "desktop", name: "Desktop App"), .init(id: "chrome", name: "Chrome")]),
         .step(title: "Add Figma’s plugin", line: "Plugins → Development → Import from manifest.\nThen press ⇧⌘G and paste.", button: "Copy Path and Open Figma", at: 0, of: 2),
+        page,
     ]
+
+    /// As it is in the tool's own entry.
+    private static let page: Onboarding.Card = {
+        let step = Catalog.all().first { $0.id == "browser" }?.setup?.choices?.first?.steps.first
+        return .step(title: step?.title ?? "", line: step?.line ?? "", button: step?.button ?? "", at: 0, of: 1, note: step?.note)
+    }()
 
     private static let rest: [Job.State] = [
         .error("Didn’t catch that. Try again."), .noTool("Instagram has no command-line tool"),
@@ -148,6 +155,7 @@ enum Demo {
             HStack(spacing: 40) { pill(.answer("Two events tomorrow: design review at 10, then lunch with Laura at 1.")); pill(.noTool("Instagram has no command-line tool")) }
             HStack(spacing: 40) { pill(.stopped); pill(.needsAction(.microphone)); pill(.downloading("Getting Spanish ready", 0.4)) }
             pill(.limit(of: "Claude", back: "back at 3:40 PM"))
+            HStack(spacing: 40) { pill(.looking("WhatsApp")); pill(.hidden("1Password")) }
         }
         .padding(25).frame(width: 900, alignment: .leading).background(Color(red: 13 / 255, green: 18 / 255, blue: 23 / 255)).environment(\.still, true)
         let cards = Grid(horizontalSpacing: 40, verticalSpacing: 24) {
@@ -158,6 +166,8 @@ enum Demo {
             GridRow(alignment: .bottom) { pill(.allSet); pill(.tool(tool[1])) }
             GridRow(alignment: .bottom) { pill(.tool(tool[0])); pill(.needsAction(.microphone)) }
             GridRow(alignment: .bottom) { pill(.rate, holding: 0); pill(.sorry) }
+            GridRow(alignment: .bottom) { pill(.tool(tool[2])); pill(.tool(.screenAccess)) }
+            GridRow(alignment: .bottom) { pill(.tool(.look(app: "WhatsApp", to: "Claude")), holding: 0); pill(.tool(.look(app: "Visual Studio Code", to: "ChatGPT"))) }
         }
         .padding(25).background(Color(red: 13 / 255, green: 18 / 255, blue: 23 / 255)).environment(\.still, true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

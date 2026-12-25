@@ -46,7 +46,7 @@ public struct Toolbox: Sendable {
     // MARK: Finding them
 
     /// The apps the user has open, which say how they like to work.
-    static func open() -> [String] {
+    public static func open() -> [String] {
         NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.compactMap(\.localizedName).sorted()
     }
 
@@ -136,12 +136,20 @@ public struct Toolbox: Sendable {
             .map { Tool(name: $0, about: "") }
     }
 
-    private static func scriptableApps() -> [App] {
+    private static func bundles() -> [URL] {
         let folders = ["/Applications", "/System/Applications", "/System/Applications/Utilities", NSHomeDirectory() + "/Applications"]
-        let bundles = folders.flatMap { list(URL(filePath: $0)) }.filter { $0.pathExtension == "app" }
+        return folders.flatMap { list(URL(filePath: $0)) }.filter { $0.pathExtension == "app" }
             // Safari lives outside /Applications (what Finder shows there is a link).
             + [URL(filePath: "/System/Cryptexes/App/System/Applications/Safari.app"), URL(filePath: "/System/Library/CoreServices/Finder.app"), URL(filePath: "/System/Library/CoreServices/System Events.app")]
-        return bundles.compactMap { url in
+    }
+
+    /// The app that people call this: its whole name, or without who makes it ("Chrome").
+    static func app(called name: String) -> String? {
+        bundles().map { $0.deletingPathExtension().lastPathComponent }.first { !$0.contains("'") && [$0.lowercased(), $0.lowercased().replacing(/^(google|microsoft)\s/, with: "")].contains(name) }
+    }
+
+    private static func scriptableApps() -> [App] {
+        bundles().compactMap { url in
             guard let info = NSDictionary(contentsOf: url.appending(path: "Contents/Info.plist")),
                   info["OSAScriptingDefinition"] != nil || info["NSAppleScriptEnabled"] != nil else { return nil }
             let file = (info["OSAScriptingDefinition"] as? String).map { url.appending(path: "Contents/Resources/\($0)") }

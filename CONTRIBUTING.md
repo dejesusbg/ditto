@@ -110,7 +110,7 @@ What the model reads instead of `--help`. Keep it under about 1,500 characters:
 # Changing the app
 
 - `swift test` has to pass. It takes about a second once it's built.
-- If you touched the prompt, the loop or the safety check, run `evals/run.py`: 88 real tasks in throwaway folders, checked by what
+- If you touched the prompt, the loop or the safety check, run `evals/run.py`: 118 real tasks in throwaway folders, checked by what
   they leave behind. Programs that reach an app or the internet are replaced by stand-ins. It uses your own plan, about two
   short model calls per task. `scripts/plan.py` only shows the first command for each line of `evals/requests.txt`.
 - **Found a command that should have asked, and didn't?** Add it to `Tests/DittoCoreTests/SafetyTests.swift` with the fix. If it's

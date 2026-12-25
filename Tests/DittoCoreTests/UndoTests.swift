@@ -135,7 +135,7 @@ import Testing
         await does(command, r)
         let s = FakeSession(["CANT: It’s gone"])
         #expect(await r.run("undo that", session: s, ask: { _, _ in .no }) == .cant("It’s gone"))
-        #expect(!s.heard[0].contains("ditto-cli undo"))
+        #expect(!s.heard.at(0).contains("ditto-cli undo"))
     }
 
     /// With more to take back than files, the model does it, and Ditto still does the files.
@@ -145,11 +145,11 @@ import Testing
         _ = await r.run("tidy up and go dark", session: FakeSession(["RUN: Going dark\nosascript -e '1 + 1'", "LAST: Done\nmv -n a.txt b.txt"]), ask: { _, _ in .no })
         let s = FakeSession(["RUN: Undoing\nditto-cli undo && echo hi", "RUN: Undoing\nditto-cli undo", "LAST: Como estaba\nosascript -e '1 - 1'"])
         #expect(await r.run("undo that", session: s, ask: { _, _ in .no }) == .done("Como estaba"))
-        #expect(s.heard[0].contains("`ditto-cli undo`") && s.heard[1].hasPrefix("Not run") && s.heard[2].contains("Put a.txt back"))
+        #expect(s.heard.at(0).contains("`ditto-cli undo`") && s.heard.at(1).hasPrefix("Not run") && s.heard.at(2).contains("Put a.txt back"))
         #expect(names == ["a.txt"])
         let again = FakeSession(["LAST: Undone\nditto-cli undo", "CANT: Nothing left"])
         #expect(await r.run("no, undo it", session: again, ask: { _, _ in .no }) == .cant("Nothing left"))
-        #expect(again.heard[1].contains("doesn't know exactly"))
+        #expect(again.heard.at(1).contains("doesn't know exactly"))
     }
 
     @Test func twoAtOnceInTheSameFolder() async throws {

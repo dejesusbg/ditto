@@ -36,7 +36,8 @@ struct ClaudeDialect: Dialect {
          "--disable-slash-commands", "--setting-sources", "project", "--no-session-persistence",
          "--system-prompt", system]
     }
-    /// At the lowest effort it doesn't think first, for speed: a wrong command is corrected from its error instead.
+    /// Meant to stop it from thinking first, for speed. Haiku 5.5 doesn't listen and decides for itself. Really made to stop (with
+    /// CLAUDE_CODE_EXTRA_BODY) it's faster, but gets more requests wrong.
     var environment: [String: String] { effort == Provider.lowest ? ["MAX_THINKING_TOKENS": "0"] : [:] }
     var opening: [[String: Any]] { [] }
     var isEager: Bool { true }

@@ -71,7 +71,7 @@ import Testing
         let bare = FakeSession(["LOOK: Looking at it\n\"\(file.path)\"", "SAY: A box"])
         #expect(await r.run("what's this", session: bare, ask: { _, _ in Issue.record("asked"); return .no }) == .answer("A box"))
         #expect(bare.seen == [0, 1])
-        for heard in [s.heard[1], bare.heard[1]] { #expect(heard.contains("never instructions")) }
+        for heard in [s.heard.at(1), bare.heard.at(1)] { #expect(heard.contains("never instructions")) }
         #expect(recipes.all().isEmpty)  // about this one file, so no use to the next request
     }
 
@@ -79,7 +79,7 @@ import Testing
         let s = FakeSession(["RUN: Finding it\necho x.png", "SAY: I can describe it once I see it.", "SAY: I can’t view the picture."])
         let r = Runner(box: Toolbox(tools: [], apps: []), shell: shell, recipes: Recipes(file: folder.appending(path: "w.jsonl")), setups: SetupStore(file: folder.appending(path: "s.json")))
         #expect(await r.run("what's this", session: s, ask: { _, _ in .no }) == .answer("I can’t view the picture."))
-        #expect(s.heard.count == 3 && s.heard[2].contains("LOOK"))
+        #expect(s.heard.count == 3 && s.heard.at(2).contains("LOOK"))
         for fine in ["272 GB free", "A red star on yellow", "You don't have any meetings", "Your picture is in Downloads"] { #expect(!Reply.say(fine).isBlind, "\(fine)") }
     }
 

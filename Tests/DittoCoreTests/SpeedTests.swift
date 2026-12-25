@@ -20,6 +20,69 @@ import Testing
         for (said, open) in [("skip this song", ["Finder"]), ("skip the first page", ["Spotify"]), ("play", ["Spotify"]), ("next", ["Spotify"]), ("turn it up to 80", []), ("please", []), ("", [])] { #expect(Basics.known(said, open: open) == nil, "\(said)") }
     }
 
+    @Test func aNumberOrANameInThem() {
+        for (said, command, say) in [
+            ("Set the volume to 30%.", "osascript -e 'set volume output volume 30'", "Volume at 30%"), ("volume to thirty five", "osascript -e 'set volume output volume 35'", "Volume at 35%"),
+            ("Pon el volumen al treinta y cinco por ciento", "osascript -e 'set volume output volume 35'", "Volume at 35%"), ("Can you open Notes for me?", "open -a 'Notes'", "Opened Notes"), ("abre QuickTime Player", "open -a 'QuickTime Player'", "Opened QuickTime Player"),
+            ("What time is it in New York?", "TZ=America/New_York date '+%H:%M, %A'", "{output}"), ("¿Qué hora es en Nueva York?", "TZ=America/New_York date '+%H:%M, %A'", "{output}"),
+        ] {
+            #expect(Basics.known(said, open: []) == .init(request: said, command: command, say: say))
+            #expect(Guard(trusted: [], allowed: []).check(command) == .ok)
+            // As the answer to a question it could be anything, and before Whisper it could be fifty.
+            #expect(Basics.known(said, open: [], exactly: true) == nil)
+        }
+        for (said, time, unit) in [("Set a timer for ten minutes", "10m", "minutes"), ("a 45-second timer", "45s", "seconds"), ("Ponme un temporizador de quince minutos", "15m", "minutes"), ("start a 2 hour timer", "2h", "hours")] {
+            let known = Basics.known(said, open: [])
+            #expect(known?.command.hasPrefix("(sleep \(time); osascript -e 'display notification \"\(time.dropLast()) \(unit)\"") == true && known?.say == "Timer set | \(time.dropLast()) \(unit)", "\(said)")
+            #expect(Guard(trusted: [], allowed: []).check(known?.command ?? "rm x") == .ok)
+        }
+    }
+
+    @Test func oneMinuteIsNotMinutes() {
+        #expect(Basics.known("Set a one minute timer", open: [])?.say == "Timer set | 1 minute" && Basics.known("Timer for 11 minutes", open: [])?.say == "Timer set | 11 minutes")
+        // It may be about a round in a game.
+        #expect(Basics.known("Skip this one", open: ["Spotify"]) == nil)
+    }
+
+    @Test func whatThisMacKnowsItself() async {
+        for said in ["how much space do I have left on this Mac?", "¿Cuánto espacio me queda en el disco?", "what time is it", "qué hora es en Tokio"] {
+            let s = FakeSession([])
+            guard case .done(let words) = await runner().run(said, session: s, ask: { _, _ in .no }) else { Issue.record("\(said)"); continue }
+            #expect(s.heard.isEmpty && words.contains(where: \.isNumber) && !words.contains("{output}"), "\(said)")
+        }
+        // Not every Mac has a battery.
+        #expect(Guard(trusted: [], allowed: []).check(Basics.known("how much battery do I have", open: [])?.command ?? "rm x") == .ok)
+    }
+
+    @Test func whatIsntCertainIsForTheModel() {
+        for said in [
+            "volume to eleven", "volume to 5", "set the volume to 300", "volume to 2.5", "volume thirty forty", "set the volume of Spotify to thirty", "volume *", "make a note called volume thirty", "turn it down to twenty",
+            "open the report", "open Notes and write milk", "open the last PDF", "open github.com", "open *", "open", "open notes.txt", "open that", "close Notes",
+            "set a timer for an hour and a half", "set a timer for when the pasta is done", "timer for ten", "set a timer for ten minutes and open Notes", "remind me in ten minutes to call", "set a timer for 5000 minutes", "stop the timer",
+            "what time is it in Córdoba", "what time is it in Narnia", "what time is my flight", "what time is it in Tokyo when it's nine here",
+            "how much battery does my phone have", "how much space does my downloads folder take", "skip this song and play Mitski", "don't mute it", "turn on dark mode in Slack", "turn off dark mode at eight", "keep playing", "mute and unmute and mute",
+        ] { #expect(Basics.known(said, open: ["Spotify"]) == nil, "\(said)") }
+    }
+
+    @Test func twoThingsAtOnce() {
+        let both = Basics.known("Switch to dark mode, and mute the sound.", open: [])
+        #expect(both?.say == "Dark mode is on | Muted" && both?.command.hasSuffix("true' && osascript -e 'set volume with output muted'") == true)
+        #expect(Basics.known("pon el volumen al cuarenta y pausa la música", open: ["Spotify"])?.say == "Volume at 40% | Paused")
+    }
+
+    @Test func onlyWordsNobodyCanMishearGoAheadBeforeWhisper() {
+        let r = runner()
+        for (said, isSure) in [("turn it up", true), ("open Notes", false), ("volume to thirty", false), ("volume to 30", false), ("open the report", nil)] as [(String, Bool?)] { #expect(r.isSure(said) == isSure, "\(said)") }
+    }
+
+    @Test func theModelKnowsWhatWasTried() async {
+        let r = Runner(box: Toolbox(tools: [], apps: []), shell: Shell(path: "/usr/bin:/bin"), recipes: recipes()), failed = "basename /bin/zsh && cat /nowhere"
+        for _ in 0..<2 { r.recipes.add(.init(request: "which shell", command: failed, say: "{output}")) }
+        let s = FakeSession(["SAY: zsh"])
+        #expect(await r.run("which shell", session: s, ask: { _, _ in .no }) == .answer("zsh"))
+        #expect(s.heard.at(0).contains("tried this already:\n\(failed)\n\nIt failed"))
+    }
+
     @Test func whatTheUserTaughtComesBeforeTheBasics() {
         let file = FileManager.default.temporaryDirectory.appending(path: "ditto-\(UUID().uuidString).jsonl")
         var runner = Runner(box: Toolbox(tools: [], apps: []), shell: Shell(path: "/usr/bin:/bin"), recipes: Recipes(file: file))
@@ -117,7 +180,7 @@ import Testing
         let r = Runner(box: Toolbox(tools: [], apps: []), shell: Shell(path: bin.path + ":/usr/bin:/bin", timeout: 10), recipes: recipes(), setups: setups)
         for _ in 0..<3 {
             let s = FakeSession(["ASK: Set the volume to 30? (new)\nosascript -e 'set volume output volume 30'"])
-            #expect(await r.run("volume at 30", session: s, ask: { q, _ in await asked.add(q); return .yes }) == .done("Done"))
+            #expect(await r.run("make it 30 loud", session: s, ask: { q, _ in await asked.add(q); return .yes }) == .done("Done"))
             #expect(s.heard.count == 1)
         }
         #expect(await asked.all.count == 3)
@@ -137,7 +200,7 @@ import Testing
     @Test func theSameWordsKeepTheAnswer() async throws {
         let first = FakeSession(["SAY: hi", "SAY: more"]), spare = FakeSession(["SAY: no"])
         let s = HeadStart(first)
-        s.begin("hello", spare: spare)
+        s.begin("hello") { spare }
         #expect(try await s.ask("hello") == "SAY: hi")
         #expect(try await s.ask("and then") == "SAY: more")
         #expect(first.heard == ["hello", "and then"] && spare.heard.isEmpty)
@@ -146,9 +209,45 @@ import Testing
     @Test func otherWordsGetASessionOfTheirOwn() async throws {
         let first = FakeSession(["RUN: Deleting\nrm x"]), spare = FakeSession(["SAY: right", "SAY: still"])
         let s = HeadStart(first)
-        s.begin("remove it", spare: spare)
+        s.begin("remove it") { spare }
         #expect(try await s.ask("move it") == "SAY: right")
         #expect(try await s.ask("and then") == "SAY: still")
         #expect(spare.heard == ["move it", "and then"])
+    }
+
+    /// The voice stopped twice, and only the second time was the end.
+    @Test func moreWordsReplaceTheOnesBefore() async throws {
+        let first = FakeSession(["RUN: Deleting\nrm x"]), second = FakeSession(["SAY: right", "SAY: still"]), third = FakeSession(["SAY: no"])
+        let s = HeadStart(first)
+        s.begin("delete it") { second }
+        s.begin("delete it") { Issue.record("The same words need no other session"); return third }
+        s.begin("delete it tomorrow") { third }
+        #expect(try await s.ask("delete it tomorrow") == "SAY: right")
+        #expect(try await s.ask("and then") == "SAY: still")
+        // Who heard the wrong words isn't who goes on.
+        #expect(second.heard == ["delete it tomorrow", "and then"] && third.heard.isEmpty)
+        #expect(first.isClosed && third.isClosed && !second.isClosed)
+    }
+
+    @Test func nothingBeginsOnceTheRequestHas() async throws {
+        let first = FakeSession(["SAY: hi"]), s = HeadStart(first), closed = HeadStart(FakeSession([]))
+        #expect(try await s.ask("hello") == "SAY: hi")
+        closed.close()
+        for late in [s, closed] { late.begin("hell") { Issue.record("Too late"); return FakeSession([]) } }
+        #expect(first.heard == ["hello"])
+    }
+
+    /// Getting the first message ready is all that happens before the key is up, and the next request doesn't know about it.
+    @Test func askingAheadLeavesNoTrace() async throws {
+        let folder = temporary("ahead"), done = folder.appending(path: "done").path
+        let runner = Runner(box: Toolbox(tools: [], apps: []), shell: Shell(path: "/usr/bin:/bin"), recipes: Recipes(file: folder.appending(path: "worked.jsonl")))
+        let first = FakeSession(["LAST: Deleted\ntouch '\(done)'"]), spare = FakeSession(["SAY: Kept it"]), s = HeadStart(first)
+        s.begin(await runner.opening("delete the report", frontApp: nil)) { spare }
+        #expect(runner.talk.earlier() == nil && runner.talk.last == nil)
+        #expect(await runner.run("delete the report no wait keep it", session: s, ask: { _, _ in .no }) == .answer("Kept it"))
+        #expect(!FileManager.default.fileExists(atPath: done))
+        #expect(spare.heard.count == 1 && spare.heard[0].contains("no wait keep it") && first.isClosed)
+        let after = runner.talk.earlier() ?? ""
+        #expect(after.contains("keep it") && !after.contains("Deleted") && !after.contains("\"delete the report\""))
     }
 }

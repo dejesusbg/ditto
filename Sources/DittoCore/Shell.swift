@@ -39,7 +39,6 @@ public struct Shell: Sendable {
         return ["-f", "-c", "exec /bin/zsh \(options.joined(separator: " ")) -c $'\(bytes.joined())'"]
     }
 
-
     /// Ditto's own commands and the ones in a tool's setup: as they are.
     public func run(_ command: String, limit: Int = 6000) async throws -> Output {
         try await start("/bin/zsh", Self.zsh(["-f"], command), limit: limit)
@@ -96,6 +95,29 @@ public struct Shell: Sendable {
         let names = uses.filter { $0.file == nil && !$0.program.contains(Commands.unknown) }.map { Self.quote($0.program) }
         guard !names.isEmpty, let out = try? await run("whence -w -- " + names.joined(separator: " ")), out.code == 1 else { return nil }
         return out.text.split(separator: "\n").first { $0.hasSuffix(": none") }.map { String($0.dropLast(6)) }
+    }
+
+    /// The files a command deletes by name, as they are right now, and what's in the folders among them. nil = that's only decided as it runs, like in a loop.
+    func deletes(_ command: String) async -> [String]? {
+        let uses = Commands.uses(in: command)
+        guard let k = uses.firstIndex(where: { ["rm", "trash", "rmdir", "unlink"].contains($0.program) }) else { return [] }
+        let words = uses[k...].filter { ["rm", "trash", "rmdir", "unlink"].contains($0.program) }.flatMap { $0.isFed ? [String(Commands.unknown)] : $0.arguments.filter { !$0.hasPrefix("-") } }
+        let into = uses[..<k].last { $0.program == "cd" }?.arguments.last
+        guard !words.isEmpty, !(words + [into ?? ""]).contains(where: { $0.contains(Commands.unknown) }) else { return nil }
+        // Only `*`, `?`, `[a]`, `{a,b}` and `~` still mean something: every other sign is just a letter.
+        func plain(_ word: String) -> String {
+            word.map { $0.isLetter || $0.isNumber || "*?[]{},~/._-".contains($0) ? String($0) : $0 == "\n" ? "$'\\n'" : "\\\($0)" }.joined()
+        }
+        var quick = self
+        quick.timeout = 3
+        // Each with what's in it, when it's a folder: `name/how many/first/second/third`.
+        let list = ##"print -rn -- "${${f%/}:t}"; [[ -d $f && ! -L $f && $f != *.app ]] && { in=($f/**/*(ND.Y1000)); print -rn -- "/${#in}"; for i in ${in[1,3]}; do print -rn -- "/${i:t}"; done }; print -rn -- $'\0'"##
+        guard let out = try? await quick.run("setopt nullglob; \(into.map { "cd -- \(plain($0)) && " } ?? "")for f in \(words.map(plain).joined(separator: " ")); do \(list); done", limit: 200_000), out.ok else { return nil }
+        return out.text.split(separator: "\0").map {
+            let parts = $0.split(separator: "/").map(String.init), count = parts.count > 1 ? Int(parts[1]) ?? 0 : 0
+            guard count > 0 else { return parts.first ?? "" }
+            return parts[0] + " (" + (count > 3 ? "\(count == 1000 ? "1,000 or more" : "\(count)") files inside" : "with " + parts.dropFirst(2).sorted().joined(separator: ", ")) + ")"
+        }
     }
 
     /// The same for AppleScript, and only when every app in it is one of `apps`: macOS asks the user where the others are.

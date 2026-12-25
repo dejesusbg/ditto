@@ -9,6 +9,8 @@ public struct Trusted: Codable, Sendable, Equatable, Identifiable {
         public var title: String?
         public var line: String?
         public var button: String?
+        /// In small letters under the line: what it means for the user, like what else it opens up and how to turn it off.
+        public var note: String?
         /// A command Ditto runs when the button is pressed.
         public var run: String?
         /// A command that needs the user (a sign-in): it opens in Terminal.

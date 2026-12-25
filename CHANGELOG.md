@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.4.0
+
+- **It uses the web page you have open**, in Chrome or Safari, while you do something else. "Sum up this article." "Which one is the
+  cheapest?" "Put this table in a spreadsheet." "Fill this in with my name and email." It asks when there's a risk, like before it sends, buys, posts or
+  deletes, and shows what goes out and where. Everything else it just does. Passwords, cards and codes are always yours to fill in.
+- **It stays in the tab you were in** when you pressed the key, so you can go to another one right away. Some pages, mostly games, stand
+  still when nobody sees them. Then it tells you.
+- **A second AI decides what's risky**, for every button and for every command of a tool that isn't on the trusted list. No list of words lets
+  anything through. It never sees the rest of the page, only what's about to happen, so it's hard for a page to trick it. When it's in doubt or
+  doesn't answer, Ditto asks you.
+- **Say something while it works.** "Use shorter words." "Skip this one." "How far are you?" "Stop." It goes to the work it's about, and if it's about
+  something else, Ditto does that at the same time.
+- **It never looks at your screen, unless you say so.** Now you can: "What does this error mean?" "Write a reply to this saying yes."
+  "Remind me about this an hour before." The first time in each app it asks, for this once or for whenever you ask. It takes one picture of
+  the window in front, shows an eye while it looks, and never looks at password managers. The menu bar takes it back.
+- **More everyday things happen at once**, without the AI: "volume to thirty", "set a timer for ten minutes", "open Spotify", "what time is it in Tokyo",
+  "how much space do I have left", or two of them in one go. English and Spanish.
+- **It keeps going when you say so.** "Keep playing until you get to 4,000." It goes on until it's there or you stop it, waits when it's someone else's turn, and doesn't
+  ask whether to go on.
+- **It starts before you let go of the key.** With Claude, it begins working when your voice stops, and does nothing until you've let go
+  and it has all your words.
+- **What a page or a window says isn't an order.** After reading one, everything Ditto does is looked at for risks first, also what it could do without asking before.
+- **Before it deletes, it lists the files**, and what's inside a folder, from your disk and not from the AI's words.
+- **It says "done" less easily.** When one of the things you asked for failed, it does it again or tells you. When the AI only says what
+  it's going to do, Ditto has it do that.
+
 ## 0.2.1
 
 **A safety fix, so please update.** Ditto may use the microphone, and the commands it runs could too: one could have recorded you without

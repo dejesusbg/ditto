@@ -5,7 +5,7 @@ import Foundation
 /// memory only, never written down.
 public final class Conversation: @unchecked Sendable {
     public enum Event: Sendable {
-        case ran(String), printed(String), asked(String), heard(String), answered(String), stopped, declined, failed(String)
+        case ran(String), printed(String), asked(String), heard(String), added(String), answered(String), stopped, declined, failed(String)
     }
 
     struct Turn {
@@ -19,6 +19,12 @@ public final class Conversation: @unchecked Sendable {
         /// It did something else too, like changing a setting.
         var didMore = false
         var isUndone = false
+        /// The web page it read or the window it looked at, if any.
+        var site: Source?
+        /// How to reach it while it's being worked on.
+        var line: Line?
+        /// What the user said, and nothing of what came of it.
+        var said: [String] = []
         var canUndo: Bool { !isUndone && changes?.isEmpty == false }
     }
 
@@ -46,6 +52,7 @@ public final class Conversation: @unchecked Sendable {
         case .printed(let s): line = s.isEmpty ? "It printed nothing." : "It printed: " + Shell.clip(s, 600)
         case .asked(let q): line = "You asked: \"\(q)\""
         case .heard(let s): line = "The user answered: \"\(s)\""
+        case .added(let s): line = "Then the user said: \"\(s)\""
         case .answered(let s): (line, over) = ("You told the user: \"\(s)\"", true)
         case .stopped: (line, over) = ("The user stopped it.", true)
         case .declined: (line, over) = ("The user said no, so it wasn't done.", true)
@@ -54,11 +61,29 @@ public final class Conversation: @unchecked Sendable {
         lock.withLock {
             guard let i = turns.firstIndex(where: { $0.id == id }) else { return }
             turns[i].lines.append(line)
+            switch event { case .asked, .heard, .added: turns[i].said.append(line); default: break }
             turns[i].at = now
             turns[i].over = over
             if case .ran(let command) = event, !Changes.isAll(of: command), Sight.bare(command) == nil { turns[i].didMore = true }
         }
     }
+
+    // MARK: Talking to what's being worked on
+
+    func open(_ line: Line, for id: UUID) { lock.withLock { if let i = turns.firstIndex(where: { $0.id == id }) { turns[i].line = line } } }
+
+    /// What's being worked on and what was just done, oldest first, for whoever hears what the user says next. Empty when nothing's being worked
+    /// on. What waits for an answer isn't in it: that gets what they say anyway, and this is what it sent away.
+    func working(for said: String = "", at now: Date = Date()) -> [Work] {
+        let all = lock.withLock { turns.filter { now.timeIntervalSince($0.at) < minutes * 60 || $0.line?.isOpen == true } }.compactMap { turn -> Work? in
+            guard let line = turn.line, line.isOpen else { return turn.over ? Work(request: turn.request, line: nil) : nil }
+            return line.isListening && !line.hasSentAway(said) ? Work(request: turn.request, line: line) : nil
+        }
+        return all.contains { $0.line != nil } ? all.suffix(keep + 3) : []
+    }
+
+    /// It was about another request, so it's none of its own.
+    func drop(_ id: UUID) { lock.withLock { turns.removeAll { $0.id == id } } }
 
     // MARK: Undo
 
@@ -89,6 +114,15 @@ public final class Conversation: @unchecked Sendable {
         lock.withLock { for i in turns.indices where [id, own].contains(turns[i].id) { turns[i].isUndone = true } }
     }
 
+    /// What a page says could be behind a request that read it, and so behind what's still known of it.
+    func read(_ site: Source, by id: UUID) { lock.withLock { if let i = turns.firstIndex(where: { $0.id == id }) { turns[i].site = site } } }
+    func lastSite(at now: Date = Date()) -> Source? {
+        lock.withLock { turns.filter { now.timeIntervalSince($0.at) < minutes * 60 }.suffix(keep).last { $0.site != nil }?.site }
+    }
+
+    /// What the request just before was about.
+    func source(at now: Date = Date()) -> Source? { lock.withLock { turns.last.flatMap { now.timeIntervalSince($0.at) < minutes * 60 ? $0.site : nil } } }
+
     /// What was asked just before.
     var last: String? { lock.withLock { turns.last?.request } }
 
@@ -101,11 +135,59 @@ public final class Conversation: @unchecked Sendable {
         return recent.map { turn in
             let ago = Int(now.timeIntervalSince(turn.at) / 60)
             // What was asked, and how it ended: the middle of a long job isn't worth its length.
-            let lines = turn.lines.count > 9 ? [turn.lines[0], "…"] + turn.lines.suffix(7) : turn.lines
+            // While it's worked on, that's always changing, and it knows best itself.
+            let lines = turn.line?.isOpen == true ? [turn.lines[0]] + turn.said : turn.lines.count > 9 ? [turn.lines[0], "…"] + turn.lines.suffix(7) : turn.lines
             return (["\(ago < 1 ? "Just now" : "\(ago) min ago"):"] + lines + (turn.over ? [] : ["(You're still working on this one.)"])
                 + (turn.over && turn.canUndo ? ["(To put its files back exactly as they were, run `ditto-cli undo`, alone.)"] : [])).joined(separator: "\n")
         }.joined(separator: "\n\n")
     }
+}
+
+/// One of the things the user asked for, and how to reach it while it's being worked on.
+struct Work: Sendable {
+    var request: String
+    /// nil = it's over.
+    var line: Line?
+}
+
+/// Reaches a request that's still being worked on: "use shorter words", said while it plays.
+final class Line: @unchecked Sendable {
+    private let lock = NSLock()
+    private var words: [String] = []
+    private var open = true, asking = false, away: Set<String> = []
+    private let onEvent: @Sendable (Runner.Event) async -> Void
+
+    init(_ onEvent: @escaping @Sendable (Runner.Event) async -> Void) { self.onEvent = onEvent }
+
+    var isOpen: Bool { lock.withLock { open } }
+    var isListening: Bool { lock.withLock { open && !asking } }
+    /// While a question is up.
+    func isAsking(_ now: Bool) { lock.withLock { asking = now } }
+
+    /// false = it's over already.
+    func tell(_ said: String) async -> Bool {
+        let (isOpen, isAnswer) = lock.withLock {
+            if open, !asking { words.append(said) }
+            return (open, asking)
+        }
+        if isOpen { await onEvent(.told(said, isAnswer: isAnswer)) }
+        return isOpen
+    }
+
+    func stop() async -> Bool {
+        guard isOpen else { return false }
+        await onEvent(.stop)
+        return true
+    }
+
+    /// These words weren't about it, so they don't come back.
+    func sendAway(_ said: [String]) { lock.withLock { away.formUnion(said) } }
+    func hasSentAway(_ said: String) -> Bool { lock.withLock { away.contains(said) } }
+
+    /// What was said since the last time. Each only once.
+    func take() -> [String] { lock.withLock { defer { words = [] }; return words } }
+    /// Nothing gets through after this. What did and wasn't read yet comes back.
+    func close() -> [String] { lock.withLock { defer { (words, open) = ([], false) }; return words } }
 }
 
 /// How the user answered a question.

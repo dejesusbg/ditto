@@ -74,6 +74,10 @@ import Testing
         let apple = "play pink in the night"
         #expect(Whisper.pick(apple, .init(text: "Play Pink in the Night.", repeats: 0.9)) == "Play Pink in the Night.")
         #expect(Whisper.pick(apple, nil) == apple)
+        // It missed the soft ending, which changes everything. Without the ums it's still all there.
+        let all = "Delete the old screenshots but keep the ones from today"
+        #expect(Whisper.pick(all, .init(text: "Delete the old screenshots.", repeats: 1)) == all)
+        #expect(Whisper.pick("um can you uh open notes", .init(text: "Can you open Notes?", repeats: 1)) == "Can you open Notes?" && Whisper.pick("skip this uh song", .init(text: "Skip this", repeats: 1)) == "Skip this")
         #expect(Whisper.pick(apple, .init(text: "", repeats: 0)) == apple)
         #expect(Whisper.pick(apple, .init(text: "Play play play play", repeats: 3)) == apple)
         #expect(Whisper.pick("yes", .init(text: "Thank you for watching, and don't forget to subscribe to the channel", repeats: 1)) == "yes")
@@ -89,6 +93,39 @@ import Testing
         let sound = Sound()
         sound.add(buffer(16000)); sound.add(buffer(48000))
         #expect(sound.samples == [0.5, -1])
+    }
+
+    @Test func nineIs9() {
+        let (en, es) = (Locale(identifier: "en_US"), Locale(identifier: "es_MX"))
+        for (a, b, l) in [("Call them at nine.", "call them at 9", en), ("twenty-five minutes", "25 minutes", en), ("Pon una alarma a las siete", "Pon una alarma a las 7.", es)] { #expect(Listener.areSame(a, b, in: l), "\(a)") }
+        for (a, b) in [("at 9", "at 9:30"), ("fifteen", "50"), ("2.5 cm", "25 cm"), ("30%", "30"), ("volume to 30%", "volume to 50%"), ("room 9b", "room nine b"), ("at 9", "at 10"), ("2-5", "25"), ("what is -5", "what is 5")] { #expect(!Listener.areSame(a, b, in: en), "\(a)") }
+    }
+
+    /// A tenth of a second at each loudness: after which of them it was noticed that the voice stopped, and whether there was more.
+    private func heard(_ levels: [Float], _ click: Bool = false) -> (stops: [Int], more: Bool) {
+        let sound = Sound()
+        let stops = levels.indices.filter { i in
+            let b = AVAudioPCMBuffer(pcmFormat: AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false)!, frameCapacity: 1600)!
+            b.frameLength = 1600
+            for j in 0..<1600 { b.floatChannelData![0][j] = (j.isMultiple(of: 2) ? 1 : -1) * (click && i == levels.count - 1 && j < 160 ? 0.3 : levels[i]) }
+            return sound.add(b)
+        }
+        return (stops, sound.hasMore)
+    }
+
+    /// Once, a fifth of a second after it does, whatever the room.
+    @Test func noticesWhenTheVoiceStops() {
+        #expect(heard([0.001, 0.001, 0.2, 0.1, 0.001, 0.2, 0.001, 0.001, 0.001, 0.001]).stops == [7])
+        #expect(heard([0.2, 0.001, 0.001, 0.1, 0.001, 0.001]).stops == [2, 5])
+        #expect(heard([0.02, 0.0001, 0.0001]).stops == [2])
+        // Nobody spoke yet, softer words, and a loud room: then it only starts when the key is up, as always.
+        for never: [Float] in [[0.001, 0.001, 0.001, 0.001], [0.2, 0.03, 0.03, 0.03], [0.05, 0.02, 0.02, 0.02]] { #expect(heard(never).stops == []) }
+    }
+
+    /// "Delete the old screenshots", and then very softly: "but keep the ones from today".
+    @Test func softWordsAfterAPauseAreHeard() {
+        for tail: [Float] in [[0.001, 0.001], [0.015, 0.001]] { #expect(heard([0.2] + tail + [0.008, 0.008, 0.001]).more) }
+        #expect(!heard([0.2, 0.001, 0.001, 0.001, 0.002, 0.001]).more && !heard([0.2, 0.001, 0.001, 0.001, 0.001], true).more)
     }
 
     @Test func learnsNames() async throws {

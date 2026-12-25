@@ -120,11 +120,13 @@ public struct Recipes: Sendable {
         return Guard.matches(#"\b(20\d\d|0?(\#(numbers.joined(separator: "|"))))\b|\b(mon|tues|wednes|thurs|fri|satur|sun)day\b|\b(january|february|march|april|june|july|august|september|october|november|december)\b"#, command)
     }
 
+    static let around = ".,;:!?¡¿…\"“”'’()"
+
     /// The words without capitals and punctuation around them (2+5 isn't 2-5), and with "#" for the number if there's only one.
     static func shape(_ request: String) -> (words: String, number: String?) {
-        var words = request.lowercased().replacing("’", with: "'").split(whereSeparator: \.isWhitespace)
-            .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ".,;:!?¡¿…\"“”'()")) }.filter { !$0.isEmpty }
-        let numbers = words.indices.filter { words[$0].wholeMatch(of: /\d+%?/) != nil }
+        // Everything that was ever saved goes through here, so no regular expressions.
+        var words = request.lowercased().split(whereSeparator: \.isWhitespace).map { String(String($0.drop(while: around.contains).reversed().drop(while: around.contains).reversed()).map { $0 == "’" ? "'" : $0 }) }.filter { !$0.isEmpty }
+        let numbers = words.indices.filter { words[$0].first?.isNumber == true && (words[$0].hasSuffix("%") ? words[$0].dropLast() : words[$0][...]).allSatisfy(\.isNumber) }
         guard numbers.count == 1 else { return (words.joined(separator: " "), nil) }
         let number = words[numbers[0]].filter(\.isNumber)
         words[numbers[0]].replace(number, with: "#")

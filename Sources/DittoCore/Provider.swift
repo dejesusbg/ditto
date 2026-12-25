@@ -17,6 +17,9 @@ public enum Provider: String, CaseIterable, Sendable {
         }
     }
 
+    /// Who gets what is sent, as people know them.
+    public var reader: String { self == .codex ? "ChatGPT" : self == .agy ? "Gemini" : name }
+
     /// The app to install.
     public var product: String { self == .claude ? "Claude Code" : name }
 

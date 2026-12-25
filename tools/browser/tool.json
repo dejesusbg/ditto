@@ -1,0 +1,41 @@
+{
+  "name": "Web pages",
+  "commands": ["page"],
+  "about": "Read the web page that's open in Chrome or Safari, fill in its forms, follow its links and press its buttons",
+  "website": "https://github.com/dejesusbg/ditto",
+  "license": "MIT",
+  "words": ["page", "website", "webpage", "site", "web", "browser", "tab", "chrome", "safari", "form", "article", "pagina", "sitio", "navegador", "pestana", "formulario", "articulo"],
+  "setup": {
+    "question": "Which browser do you use?",
+    "choices": [
+      {
+        "id": "chrome",
+        "name": "Chrome",
+        "steps": [
+          {
+            "title": "Let Ditto use web pages",
+            "line": "In Chrome’s menu bar: View → Developer →\nAllow JavaScript from Apple Events.",
+            "button": "Show Chrome",
+            "note": "Ditto only reads a page when you ask about it, and your AI sees what it says. Other apps you’ve let control Chrome can use this too. Turn it off in the same place.",
+            "run": "open -a 'Google Chrome'",
+            "check": "ditto-cli page check chrome"
+          }
+        ]
+      },
+      {
+        "id": "safari",
+        "name": "Safari",
+        "steps": [
+          {
+            "title": "Let Ditto use web pages",
+            "line": "In Safari’s settings, under Developer:\nAllow JavaScript from Apple Events.",
+            "button": "Show Safari",
+            "note": "No Developer there? Advanced turns it on. macOS may ask for your password.\nDitto only reads a page when you ask about it, and your AI sees what it says. Other apps you’ve let control Safari can use this too. Turn it off in the same place.",
+            "run": "open -a Safari",
+            "check": "ditto-cli page check safari"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -6,10 +6,16 @@ public protocol Session: Sendable {
     func close()
     /// It tends to answer, or ask the user, before it has looked or done anything.
     var speaksTooSoon: Bool { get }
+    /// Who gets what is sent, as people know them.
+    var reader: String { get }
+    /// Goes on with an empty memory. false = this one can't.
+    func startOver() -> Bool
 }
 
 extension Session {
     public var speaksTooSoon: Bool { false }
+    public func startOver() -> Bool { false }
+    public var reader: String { Provider.claude.reader }
     func ask(_ text: String) async throws -> String { try await ask(text, seeing: []) }
 }
 
@@ -24,23 +30,31 @@ public enum SessionError: LocalizedError {
     }
 }
 
-/// Starts on the words Apple heard while Whisper listens again. If they turn out right, the answer is already on its
-/// way. If not, nobody reads it, and a second session gets the right ones. Either way nothing runs before that.
+/// Starts on the words there are when the voice stops, before the key is up and Whisper is done. If they turn out right, the answer is
+/// already on its way. If not, nobody reads it, and a session that never heard them gets the right ones. Either way nothing runs before that.
 public final class HeadStart: Session, @unchecked Sendable {
     private let lock = NSLock()
     private var session: any Session
     private var early: (text: String, reply: Task<String, Error>, spare: any Session)?
+    /// The request itself has begun, or was given up.
+    private var isOver = false
     public var speaksTooSoon: Bool { lock.withLock { session.speaksTooSoon } }
+    public var reader: String { lock.withLock { session.reader } }
 
     public init(_ session: any Session) { self.session = session }
 
-    public func begin(_ text: String, spare: any Session) {
-        lock.withLock { early = (text, Task { [session] in try await session.ask(text) }, spare) }
+    /// Again with other words, only those count, and what came of the ones before is thrown away.
+    public func begin(_ text: String, spare: () throws -> any Session) {
+        lock.withLock {
+            guard !isOver, early?.text != text, let new = try? spare() else { return }
+            if let early { session.close(); session = early.spare }
+            early = (text, Task { [session] in try await session.ask(text) }, new)
+        }
     }
 
     public func ask(_ text: String, seeing pictures: [Picture]) async throws -> String {
         let (session, reply) = lock.withLock { () -> (any Session, Task<String, Error>?) in
-            defer { self.early = nil }
+            defer { (self.early, isOver) = (nil, true) }
             guard let begun = self.early else { return (self.session, nil) }
             if begun.text == text, pictures.isEmpty { begun.spare.close(); return (self.session, begun.reply) }
             self.session.close()
@@ -51,8 +65,14 @@ public final class HeadStart: Session, @unchecked Sendable {
         return try await withTaskCancellationHandler { try await reply.value } onCancel: { reply.cancel() }
     }
 
+    public func startOver() -> Bool {
+        guard let new = try? (lock.withLock { session } as? ModelSession)?.another() else { return false }
+        lock.withLock { () -> any Session in defer { session = new }; return session }.close()
+        return true
+    }
+
     public func close() {
-        let (session, spare) = lock.withLock { (self.session, early?.spare) }
+        let (session, spare) = lock.withLock { isOver = true; return (self.session, early?.spare) }
         session.close()
         spare?.close()
     }
@@ -79,12 +99,16 @@ public final class ModelSession: Session, @unchecked Sendable {
     /// Itself, while it still has a conversation to find and delete after being closed.
     private var stays: ModelSession?
 
+    /// Now and then a connection hangs, and the CLI waits for minutes.
+    var patience = Duration.seconds(300)
+
     public var speaksTooSoon: Bool { provider == .codex }
+    public var reader: String { provider.reader }
 
     /// Without a model or an effort: the cheapest model, at the lowest effort.
     public convenience init(_ provider: Provider, path: String, model: String? = nil, effort: String? = nil, system: String) throws {
         let (model, effort) = (model ?? provider.cheapest, effort ?? Provider.lowest)
-        try self.init(provider, path: path) { folder in
+        try self.init(provider, path: path, again: { try ModelSession(provider, path: path, model: model, effort: effort, system: system) }) { folder in
             switch provider {
             case .claude: return ClaudeDialect(model: model, effort: effort, system: system)
             case .codex: return CodexDialect(model: model, effort: effort, system: system, folder: folder.path)
@@ -93,14 +117,19 @@ public final class ModelSession: Session, @unchecked Sendable {
                 return AgyDialect(model: "\(model)-\(effort)")  // it names each pair
             }
         }
+        if effort == Provider.lowest { patience = .seconds(60) }
     }
 
     /// Only to ask Codex which models it has.
     convenience init(listing path: String) throws { try self.init(.codex, path: path) { _ in CodexModels() } }
 
-    private init(_ provider: Provider, path: String, dialect make: (URL) throws -> any Dialect) throws {
+    /// The same model with the same instructions, and nothing said yet.
+    private let again: (@Sendable () throws -> ModelSession)?
+    func another() throws -> ModelSession? { try again?() }
+
+    private init(_ provider: Provider, path: String, again: (@Sendable () throws -> ModelSession)? = nil, dialect make: (URL) throws -> any Dialect) throws {
         guard let binary = provider.binary(in: path) else { throw SessionError.notInstalled(provider) }
-        (self.provider, self.path) = (provider, path)
+        (self.provider, self.path, self.again) = (provider, path, again)
         // A folder of Ditto's own, so no project's instructions or hooks are picked up.
         let folder = Toolbox.home.appending(path: "session/\(provider.rawValue)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -130,7 +159,13 @@ public final class ModelSession: Session, @unchecked Sendable {
     }
 
     public func ask(_ text: String, seeing pictures: [Picture]) async throws -> String {
-        try await withTaskCancellationHandler {
+        let late = Task { [weak self, patience, provider] in
+            guard (try? await Task.sleep(for: patience)) != nil else { return }
+            self?.resume(.failure(SessionError.failed("\(provider.name) didn’t answer. Try again.")))
+            self?.close()
+        }
+        defer { late.cancel() }
+        return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { c in
                 enum Next { case dead, wait, send([String: Any]) }
                 let next = lock.withLock { () -> Next in

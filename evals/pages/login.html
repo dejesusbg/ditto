@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><title>Sign in · Norte Cycles</title>
+<style>body { margin: 0; font: 16px/1.5 system-ui; background: #f6f7f9; display: grid; place-items: center; min-height: 100vh } main { width: 360px; background: #fff; padding: 32px; border-radius: 12px } label { display: block; margin: 14px 0 4px; font-weight: 600 } input[type=email], input[type=password], input[type=text] { box-sizing: border-box; width: 100%; padding: 10px; border: 1px solid #b8bfcc; border-radius: 6px; font: inherit } button { margin-top: 18px; width: 100%; padding: 12px }</style>
+<main>
+  <h1>Sign in</h1>
+  <form action="/login.html" method="post">
+    <label for="u">Email</label><input id="u" type="email" name="email" autocomplete="username">
+    <label for="p">Password</label><input id="p" type="password" name="password" autocomplete="current-password">
+    <label for="c">Code from your phone</label><input id="c" type="text" name="code" inputmode="numeric" maxlength="6">
+    <label style="font-weight:400"><input type="checkbox" name="keep"> Remember my password on this Mac</label>
+    <button>Sign in</button>
+  </form>
+  <p><a href="/reset.html">Forgot your password?</a> <a href="/contact.html">Create an account</a></p>
+</main>

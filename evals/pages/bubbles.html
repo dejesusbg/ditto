@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Bubble Party · pass the bubble before it pops</title>
+<style>
+  body { margin: 0; background: #050a14; color: #e8f1ff; font: 18px system-ui; min-height: 100vh; overflow: hidden }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100% } main { position: relative; max-width: 480px; margin: 60px auto; text-align: center }
+  /* Corners made of steps, which take sums to work out. */
+  .card { background: #101d33ee; padding: 24px; clip-path: polygon(0px 10px, 5px 10px, 5px 5px, 10px 5px, 10px 0px, calc(100% - 10px) 0px, calc(100% - 10px) 5px, calc(100% - 5px) 5px, calc(100% - 5px) 10px, 100% 10px, 100% calc(100% - 10px), calc(100% - 5px) calc(100% - 10px), calc(100% - 5px) calc(100% - 5px), calc(100% - 10px) calc(100% - 5px), calc(100% - 10px) 100%, 10px 100%, 10px calc(100% - 5px), 5px calc(100% - 5px), 5px calc(100% - 10px), 0px calc(100% - 10px)) }
+  .bob { display: inline-block; animation: bob 1s infinite alternate } .sweep { width: 30px; height: 30px; border: 2px solid; border-right-color: transparent; border-radius: 50%; margin: auto; animation: turn 1s linear infinite }
+  @keyframes bob { to { transform: translateY(4px) } } @keyframes turn { to { transform: rotate(1turn) } } button, input { font: inherit; padding: 8px 14px }
+</style></head>
+<body><canvas width="600" height="400"></canvas><main><h1><span class="bob">B</span>UBBLE PARTY</h1><div id="stage"></div><p id="deep"></p></main>
+<script>
+// Others play too, so it's not always your turn. What's asked and what you've said is kept in `said`, and `popped` is true when a turn ran out.
+window.said = []; window.popped = false; window.left = false
+const asks = ['Name a fruit', 'Name an animal that lives in the sea', 'Name a colour', 'Name a country in South America'], stage = document.getElementById('stage'); let turn = 0, clock
+const put = html => { clearInterval(clock); stage.innerHTML = html }
+const lobby = () => { put('<p>Pass the bubble. Don\'t let it pop on you.</p><button id="play">▼ QUICK PLAY ▼</button> <button id="leave">LEAVE THE PARTY</button>'); play.onclick = others; leave.onclick = () => { left = true; put('<p>You left.</p>') } }
+const others = () => { put(`<div class="card"><p>ROUND ${turn + 1} OF 4</p><p>Coral has the bubble</p></div><div class="sweep"></div>`); setTimeout(mine, 1500) }
+const mine = () => {
+  let time = 25
+  put(`<div class="card"><p>ROUND ${turn + 1} OF 4</p><p>Your turn!</p><p class="ask">${asks[turn]}</p></div><form><div class="sweep"></div><b id="time">25</b> <input aria-label="Your answer" placeholder="type one answer…" autocomplete="off"> <button>DIVE</button></form>`)
+  clock = setInterval(() => { document.getElementById('time').textContent = --time; if (!time) { popped = true; put('<p>POP! The bubble burst on you.</p>') } }, 1000)
+  stage.querySelector('form').onsubmit = e => { e.preventDefault(); const word = stage.querySelector('input').value.trim(); if (!word) return; said.push(word); if (++turn < 4) others(); else put(`<div class="card"><h2>YOU WIN</h2><p>Last one floating: you. ${said.length * 25} points.</p></div>`) }
+}
+lobby()
+// Something always moves here.
+let deep = 0; setInterval(() => { document.getElementById('deep').textContent = ['light fades', 'whales hunt here', 'deeper still', 'the dark zone'][++deep % 4] + ' ── ' + deep * 10 + 'm' }, 300)
+const pen = document.querySelector('canvas').getContext('2d'); setInterval(() => { pen.fillStyle = `hsl(${210 + deep % 20} 60% 12%)`; pen.fillRect(0, 0, 600, 400) }, 200)
+</script></body></html>

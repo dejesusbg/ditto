@@ -266,11 +266,14 @@ struct ChoiceRow: View {
 
 extension Onboarding.Card {
     var title: String {
-        switch self { case .choice(let title, _, _), .step(let title, _, _, _, _): title }
+        switch self {
+        case .choice(let title, _, _), .step(let title, _, _, _, _, _): title
+        case .look(let app, _): "Let Ditto look at \(app)?"
+        }
     }
 }
 
-/// Setting up a tool: the Figma component's "Tool Choice" and "Tool Step".
+/// Setting up a tool, or letting Ditto look at a window: the Figma component's "Tool Choice", "Tool Step", "Look Choice" and "Look Permission".
 struct ToolCard: View {
     let card: Onboarding.Card
     let choices: ChoiceRow
@@ -279,16 +282,25 @@ struct ToolCard: View {
 
     var body: some View {
         Card(id: card.title) {
-            if case .step(_, _, _, let at, let of) = card, of > 1 { Dots(at: at, of: of) }
+            if case .step(_, _, _, let at, let of, _) = card, of > 1 { Dots(at: at, of: of) }
+            if case .look = card { Eye(size: 24).transition(JobPill.swap) }
         } words: {
             switch card {
             case .choice(let title, _, _): CardWords(title: title, line: "Hold its key. The menu bar can change it.")
-            case .step(let title, let line, _, _, _): CardWords(title: title, line: line)
+            case .look(_, let to): CardWords(title: card.title, line: "One picture of this window goes to \(to).")
+            case .step(let title, let line, _, _, _, let note):
+                VStack(spacing: Design.pt(12)) {
+                    CardWords(title: title, line: line)
+                    if let note {
+                        Text(note).font(Design.fine).foregroundStyle(.white.opacity(Design.dim)).multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
             }
         } buttons: {
             switch card {
-            case .choice: choices
-            case .step(_, _, let button, _, _): SolidButton(label: button, key: key.symbol) { act(.next) }
+            case .choice, .look: choices
+            case .step(_, _, let button, _, _, _): SolidButton(label: button, key: key.symbol) { act(.next) }
             }
         } below: { QuietButton(label: "Not now") { act(.no) } }
     }

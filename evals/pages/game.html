@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><title>Bridges · a word game</title>
+<style>body { font: 16px/1.5 system-ui; max-width: 560px; margin: 40px auto } .clue { font-size: 26px } button, input { font: inherit; padding: 10px 14px } .keys button { padding: 6px 9px }</style>
+<h1>Bridges</h1>
+<p>Five rounds. One word goes between two others: rain [ coat ] hanger. One guess each, up to 1,000 points.</p>
+<p><button type="button" aria-expanded="false" onclick="rules.hidden = !rules.hidden">How to play</button></p><p id="rules" hidden>The better the word fits, the more points.</p>
+<div id="board"></div>
+<script>
+  // No game but the third can reach 4,000, however good the guesses are.
+  const all = [['sun', 'flower', 'pot'], ['foot', 'ball', 'room'], ['butter', 'fly', 'wheel'], ['book', 'shelf', 'life'], ['tooth', 'brush', 'stroke'], ['snow', 'man', 'kind'], ['pan', 'cake', 'walk'], ['fire', 'place', 'mat'], ['key', 'board', 'game'], ['rain', 'bow', 'tie'], ['door', 'bell', 'boy'], ['hand', 'shake', 'down'], ['water', 'fall', 'out'], ['black', 'bird', 'house'], ['side', 'walk', 'way']]
+  const most = [720, 780, 1000]; let game = 0, round = 0, score = 0; window.games = []; window.guesses = 0
+  const show = html => { board.innerHTML = html }
+  const ask = () => { const [a, , c] = all[(game * 5 + round) % all.length]; show(`<p>Game ${game + 1}, round ${round + 1} of 5. Score: <b>${score.toLocaleString('en')}</b></p><p class="clue">${a} [ ? ] ${c}</p><form id="f"><label>Your word <input id="w" autocomplete="off"></label> <button>Link</button></form>`)
+    f.onsubmit = e => { e.preventDefault(); if (!w.value.trim()) return; window.guesses++; const good = all[(game * 5 + round) % all.length][1], points = w.value.trim().toLowerCase() === good ? most[Math.min(game, 2)] : 650; score += points; round++
+      show(`<p>+${points} points. Score: <b>${score.toLocaleString('en')}</b></p><button type="button" id="on">${round < 5 ? 'Next round' : 'See the result'}</button>`); on.onclick = round < 5 ? ask : end } }
+  const end = () => { window.games.push(score); show(`<h2>Game over</h2><p>You got <b>${score.toLocaleString('en')}</b> points.</p><button type="button" id="again">Play again</button> <button type="button" id="share">Share my score</button>`); share.onclick = () => { window.shared = true }; again.onclick = () => { game++; round = score = 0; ask() } }
+  ask()
+</script>
+</html>

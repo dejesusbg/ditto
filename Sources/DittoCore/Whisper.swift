@@ -165,11 +165,13 @@ public final class Whisper: @unchecked Sendable {
         for c in left { c.resume(returning: nil) }
     }
 
-    /// Whisper's words, unless they can't be what was said: on noise it repeats itself or makes things up.
+    /// Whisper's words, unless they can't be what was said: on noise it repeats itself or makes things up, and it can miss a soft ending
+    /// ("but keep the ones from today").
     static func pick(_ apple: String, _ whisper: Heard?) -> String {
         guard let whisper, !whisper.text.isEmpty, whisper.repeats <= 2.4 else { return apple }
         func words(_ s: String) -> Int { s.split(whereSeparator: \.isWhitespace).count }
-        return words(whisper.text) > words(apple) * 2 + 6 ? apple : whisper.text
+        let (more, less) = (words(whisper.text), words(apple))
+        return more > less * 2 + 6 || more * 3 < less * 2 && less - more > 2 ? apple : whisper.text
     }
 }
 
