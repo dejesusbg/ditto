@@ -10,7 +10,7 @@ struct Own {
     let store = SetupStore()
     /// Run by a request, so there's nobody at this terminal.
     static let inRequest = ProcessInfo.processInfo.environment["DITTO"] != nil
-    static let words: Set = ["windows", "status", "model", "effort", "language", "hearing", "names", "key", "update", "updates", "version", "tools", "rate", "forget", "remove-data", "video", "page", "help"]
+    static let words: Set = ["windows", "status", "model", "effort", "language", "hearing", "names", "key", "update", "updates", "version", "tools", "rate", "forget", "remove-data", "learned", "video", "page", "help"]
     static let help = """
         ditto-cli "what you'd say"               do it (--plan shows the first command and runs nothing)
         ditto-cli status                         what's chosen now
@@ -20,6 +20,7 @@ struct Own {
         ditto-cli language <en-GB|es-CO|…>       what you speak to Ditto
         ditto-cli hearing <apple|whisper>        who writes down what you say
         ditto-cli names                          names it has learned: names add|remove <name>
+        ditto-cli learned                        requests it has learned to do: learned remove <request|all>
         ditto-cli key <\(TalkKey.allCases.map(\.rawValue).joined(separator: "|"))>
                                                  the key you hold to talk
         ditto-cli tools                          the trusted list, and what's set up
@@ -66,6 +67,21 @@ struct Own {
             case "add" where names.add(name): print("Ditto listens for \(name) from now on")
             case "remove" where names.remove(name): print("Forgot \(name)")
             default: throw Wrong("Usage: ditto-cli names [add|remove <name>]")
+            }
+        case "learned":
+            let recipes = Recipes(), all = recipes.learned(), request = rest.dropFirst().joined(separator: " ")
+            switch rest.first {
+            case nil: print(all.isEmpty ? "Nothing yet. Ditto learns from requests that worked." : all.map { $0.request + ($0.atOnce ? "  (at once, without the AI)" : "") }.joined(separator: "\n"))
+            case "remove" where request == "all":
+                recipes.forgetAll()
+                print("Forgot everything it had learned to do")
+            case "remove" where !request.isEmpty:
+                guard recipes.forget([request]) else {
+                    let near = recipes.similar(to: request).map(\.request)
+                    throw Wrong("Ditto hasn't learned that one. " + (near.isEmpty ? "ditto-cli learned shows the ones it has." : "Did you mean:\n" + near.joined(separator: "\n")))
+                }
+                print("Forgot how it did “\(request)”")
+            default: throw Wrong("Usage: ditto-cli learned [remove <request|all>]")
             }
         case "video": try await video(rest)
         case "page": try await page(rest)

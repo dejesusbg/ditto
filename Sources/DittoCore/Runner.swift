@@ -358,6 +358,8 @@ public struct Runner: Sendable {
                         continue
                     }
                     if let lastGood, standsAlone, user.visit.site == nil { recipes.add(.init(request: request, command: lastGood)) }
+                    // It was told that it can and still hasn't tried, so that's no answer.
+                    if step > 0, lastGood == nil, reply.givesUp { return .cant(words) }
                     return .answer(words)
                 case .cant(let why): return .cant(why)
                 case .get(let name):

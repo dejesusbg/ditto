@@ -56,6 +56,35 @@ public struct Recipes: Sendable {
         if kept.count < entries.count { save(kept) }
     }
 
+    // MARK: What the user sees of it
+
+    /// Newest first, each request once however often it was done, and whether the model isn't needed for it any more.
+    public func learned() -> [(request: String, atOnce: Bool)] {
+        var order: [String] = [], same: [String: [Entry]] = [:]
+        for entry in all().reversed() {
+            let words = Self.shape(entry.request).words
+            if same[words] == nil { order.append(words) }
+            same[words, default: []].insert(entry, at: 0)
+        }
+        return order.compactMap { words in
+            same[words]!.last.map { ($0.request, Self.proven($0.request, in: same[words]!) != nil) }
+        }
+    }
+
+    /// Forgets how these were done, and returns whether there was something to forget. `wrong`: also what was done with the
+    /// same commands in other words, because the next request would start from that.
+    @discardableResult
+    public func forget(_ requests: [String], wrong: Bool = false) -> Bool {
+        let entries = all(), words = Set(requests.map { Self.shape($0).words })
+        func isMeant(_ entry: Entry) -> Bool { words.contains(Self.shape(entry.request).words) }
+        let commands = wrong ? Set(entries.filter(isMeant).map(\.command)) : []
+        let kept = entries.filter { !isMeant($0) && !commands.contains($0.command) }
+        if kept.count < entries.count { save(kept) }
+        return kept.count < entries.count
+    }
+
+    public func forgetAll() { if !all().isEmpty { save([]) } }
+
     private func save(_ entries: [Entry]) {
         let lines = entries.compactMap { try? Self.encoder.encode($0) }.map { $0 + Data("\n".utf8) }
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -70,7 +99,7 @@ public struct Recipes: Sendable {
 
     /// One that can be done again is kept twice: that's its proof.
     public func add(_ entry: Entry) {
-        guard entry.command.count < 1500, entry.command != "ditto-cli undo", entry.say == nil ? !all().contains(where: { $0.request == entry.request && $0.command == entry.command })
+        guard entry.command.count < 1500, entry.command != "ditto-cli undo", !entry.command.hasPrefix("ditto-cli learned"), entry.say == nil ? !all().contains(where: { $0.request == entry.request && $0.command == entry.command })
             : proven(for: entry.request)?.command != entry.command, let line = try? Self.encoder.encode(entry) else { return }
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         if let handle = try? FileHandle(forWritingTo: file) {
@@ -86,8 +115,11 @@ public struct Recipes: Sendable {
 
     /// The same words led to the same command the last two times, so the model has nothing to add. One number may
     /// differ: "set the volume to 30%" also knows 50.
-    public func proven(for request: String) -> Entry? {
-        let mine = all().filter { Self.shape($0.request).words == Self.shape(request).words }.suffix(2).map { $0.with(Self.shape(request).number) }
+    public func proven(for request: String) -> Entry? { Self.proven(request, in: all()) }
+
+    private static func proven(_ request: String, in entries: [Entry]) -> Entry? {
+        let said = shape(request)
+        let mine = entries.filter { shape($0.request).words == said.words }.suffix(2).map { $0.with(said.number) }
         return mine.count == 2 && mine[0].command == mine[1].command && mine.allSatisfy { $0.say != nil } ? mine[1] : nil
     }
 

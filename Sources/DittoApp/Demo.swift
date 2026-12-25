@@ -95,7 +95,7 @@ enum Demo {
 
         if scene ?? 6 == 6 {
             job = jobs.show(.rate); await wait(1.6); await hold(0); job.state = .result("Thanks", detail: nil); await wait(3.4)
-            job = jobs.show(.rate); await wait(1.2); await hold(2); job.state = .sorry; await wait(2.4); jobs.remove(job)
+            job = jobs.show(.rate); await wait(1.2); await hold(2); job.state = .sorry(forgot: true); await wait(2.4); jobs.remove(job)
         }
 
         if scene ?? 7 == 7 {
@@ -165,7 +165,7 @@ enum Demo {
             GridRow(alignment: .bottom) { pill(.setup(setup[2], at: 2, of: 4), holding: 1); pill(.setup(setup[3], at: 3, of: 4)) }
             GridRow(alignment: .bottom) { pill(.allSet); pill(.tool(tool[1])) }
             GridRow(alignment: .bottom) { pill(.tool(tool[0])); pill(.needsAction(.microphone)) }
-            GridRow(alignment: .bottom) { pill(.rate, holding: 0); pill(.sorry) }
+            GridRow(alignment: .bottom) { pill(.rate, holding: 0); pill(.sorry(forgot: true)) }
             GridRow(alignment: .bottom) { pill(.tool(tool[2])); pill(.tool(.screenAccess)) }
             GridRow(alignment: .bottom) { pill(.tool(.look(app: "WhatsApp", to: "Claude")), holding: 0); pill(.tool(.look(app: "Visual Studio Code", to: "ChatGPT"))) }
         }

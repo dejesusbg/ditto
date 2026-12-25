@@ -317,7 +317,9 @@ struct RatingCard: View {
         Card(id: state.words) {
             if state == .rate { PixelO().fill(.white).frame(width: 24, height: 24).accessibilityHidden(true).transition(JobPill.swap) }
         } words: {
-            if state == .rate { Text(state.words).font(Design.strong).foregroundStyle(.white) } else { CardWords(title: state.words, line: "Tell its makers what went wrong. A form opens\non GitHub, and you decide what goes in it.") }
+            if state == .rate { Text(state.words).font(Design.strong).foregroundStyle(.white) } else { CardWords(title: state.words, line: state == .sorry(forgot: true)
+                ? "Ditto forgot how it did your last requests.\nWant to tell its makers what went wrong? A form\nopens on GitHub, and you decide what goes in it."
+                : "Want to tell its makers what went wrong? A form\nopens on GitHub, and you decide what goes in it.") }
         } buttons: {
             if state == .rate { choices } else { SolidButton(label: "Report It", key: key.symbol) { act(.next) } }
         } below: { QuietButton(label: state == .rate ? "Don’t ask again" : "Not now") { act(.no) } }

@@ -91,6 +91,18 @@ import Testing
         #expect(await r.run("remind me", session: s, ask: { _, _ in .no }) == .done("Set"))
     }
 
+    /// Told that it can, it still says that it can't: that isn't an answer, and nothing looks as if it had worked.
+    @Test func givingUpIsNoAnswer() async {
+        func says(_ replies: String...) async -> Runner.Outcome {
+            let r = Runner(box: Toolbox(tools: [], apps: []), shell: shell, recipes: Recipes(file: folder.appending(path: "w.jsonl")), setups: SetupStore(file: folder.appending(path: "s.json")))
+            return await r.run("how many files are there", session: FakeSession(replies), ask: { _, _ in .no })
+        }
+        #expect(await says("SAY: I can’t run commands in this chat.", "SAY: I can’t run commands in this chat.") == .cant("I can’t run commands in this chat."))
+        #expect(await says("SAY: I can’t run commands in this chat.", "RUN: Counting\necho 4", "SAY: Four") == .answer("Four"))
+        // Here it did try, and says what it found.
+        #expect(await says("RUN: Counting\necho 4", "SAY: Four, but I can’t read the folder inside.") == .answer("Four, but I can’t read the folder inside."))
+    }
+
     /// On a clipboard of its own: the user's stays as it is.
     @Test func seesWhatWasCopied() async throws {
         let board = NSPasteboard.withUniqueName()

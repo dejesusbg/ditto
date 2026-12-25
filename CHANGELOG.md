@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0
+
+- **See what Ditto has learned, and take it back.** It keeps how it did things that worked, so they go quicker next time. Now they're in
+  the menu under "What Ditto Has Learned", where a click forgets one. Or say it: "What have you learned?" "Forget how you open my PDFs."
+- **A "Bad" on the rating card makes it forget** how it did what you asked since the last card, so a mistake isn't repeated.
+
 ## 0.5.0
 
 - **Five new tools.** "Make a presentation about our trip." "Put 1,800 for the rent in budget.xlsx." "Connect my headphones." "Play the sound

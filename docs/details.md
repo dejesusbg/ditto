@@ -187,6 +187,9 @@ Those are 140 everyday tasks, one run of each, on a MacBook Air M5, typed instea
 test: Claude did all of them, Codex 30. 16 are about the window in front: Claude did all of them, Codex 14. Both vary from run to run, Codex more. Ditto was
 improved with these same tasks, so expect less on your own.
 
+**With a free ChatGPT plan**, Codex's limit is for 30 days. In December 2026 we reached it with 83 of those tasks, on a plan that had been used
+a little before. Ditto tells you when a limit is reached and when it's over, and you can pick another AI under **Model** meanwhile.
+
 ### Whose rules apply
 
 Ditto starts the CLI that's on your Mac, signed in as you. It never sees your password or its keys. Each company has its own
@@ -198,8 +201,14 @@ rules for that, as we understood them in December 2026:
 - **Antigravity:** Google's terms don't allow using it as the model behind another agent, which may include this. Ditto
   doesn't suggest it. It's in the menu only if you already have it, and using it is up to you.
 
-Most requests take one or two commands. What worked is kept in `~/.ditto/worked.jsonl`, so similar
-requests get faster; edit or delete it freely. Follow-ups aren't kept there, since they mean nothing on their own.
+### What it learns
+
+Most requests take one or two commands. What worked is kept in `~/.ditto/worked.jsonl`, so similar requests get faster.
+Follow-ups aren't kept there, since they mean nothing on their own. They're all under **What Ditto Has Learned** in the menu bar,
+where a click forgets one. You can also say "forget how you open my PDFs", or use `ditto-cli learned`.
+
+Ditto forgets by itself too. After a "Bad" on the rating card it forgets how it did what you asked since the last card, and whatever it did
+the same way for other requests. It works those out anew next time.
 
 When the same words led to the same command twice, Ditto does it the third time without asking the model, in a few hundredths
 of a second. "Set the volume to 30%" also teaches it 50. That's only for looking something up, playing or skipping music, the

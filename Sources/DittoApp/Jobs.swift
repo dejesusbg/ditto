@@ -30,7 +30,7 @@ final class Job: Identifiable {
         /// Setting up a tool before its first use.
         case tool(Onboarding.Card)
         /// "How is Ditto doing?", and what follows a "Bad".
-        case rate, sorry
+        case rate, sorry(forgot: Bool)
     }
 
     enum Action { case yes, no, stop, copy, open(URL?), next, pick(String) }
@@ -217,6 +217,13 @@ extension Job.State {
         }
     }
 
+    var isRating: Bool {
+        switch self {
+        case .rate, .sorry: true
+        default: false
+        }
+    }
+
     var isRunning: Bool {
         switch self {
         case .processing, .working, .looking: true
@@ -273,7 +280,9 @@ final class Jobs {
     /// The last request, for Report a Problem.
     @ObservationIgnored private(set) var last = Report()
     /// How many requests since the user was last asked how it's going.
-    @ObservationIgnored private var unrated = 0
+    @ObservationIgnored private var unrated: [String] = []
+    /// What the card on screen is about.
+    @ObservationIgnored private var judged: [String] = []
 
     /// Nothing on screen, nobody talking, and it's been like that for a while.
     func isQuiet(for time: TimeInterval) -> Bool {
@@ -410,15 +419,16 @@ final class Jobs {
 
     /// The card goes by itself, and never comes up while something is going on.
     func askForRating() {
-        guard setupJob == nil, !list.contains(where: { $0.state == .rate || $0.state == .sorry }) else { return }
-        (unrated, settings.askedToRate) = (0, Date())
+        guard setupJob == nil, !list.contains(where: \.state.isRating) else { return }
+        (judged, unrated, settings.askedToRate) = (unrated, [], Date())
         show(.rate)
     }
 
     private func rated(_ job: Job, _ rating: Ratings.Rating) {
         let provider = provider
         Ratings().add(.init(rating: rating, model: settings.model(for: provider) ?? provider.cheapest))
-        job.state = rating == .bad ? .sorry : .result("Thanks", detail: nil)
+        // Whatever went wrong, the next one doesn't start from it.
+        job.state = rating == .bad ? .sorry(forgot: Recipes().forget(judged, wrong: true)) : .result("Thanks", detail: nil)
     }
 
     // MARK: Setting up
@@ -490,7 +500,7 @@ final class Jobs {
         default: show(.needsAction(.microphone)); return
         }
         // Talking comes first.
-        for card in list where card.state == .rate || card.state == .sorry { remove(card) }
+        for card in list where card.state.isRating { remove(card) }
         guard let locale, let format else {
             show(.error(setupProblem ?? "Still getting ready"))
             Task { await setUpSpeech() }  // does nothing if it's still at it
@@ -640,7 +650,7 @@ final class Jobs {
         case .failed(let why): .failed(why)
         }
         last = job.report
-        if job.home == nil, !job.request.isEmpty, job.report.end != .declined { unrated += 1 }
+        if job.home == nil, !job.request.isEmpty, job.report.end != .declined { unrated.append(job.request) }
         switch outcome {
         case .done, .answer: if job.home != nil { job.home = .allSet }
         default: break
@@ -751,7 +761,7 @@ final class Jobs {
         case .open(let url):
             if let url { NSWorkspace.shared.open(url) }
             leave(job)
-        case .next where job.state == .sorry: act(job, .open(last.form))
+        case .next where job.state.isRating: act(job, .open(last.form))
         case .pick(let id) where job.state == .rate: if let rating = Ratings.Rating(rawValue: id) { rated(job, rating) }
         case .next, .pick: job.pressed = action
         }
@@ -802,7 +812,7 @@ final class Jobs {
             if let next = job.state.next { job.state = next } else { leave(job) }
         }
         // The last pill has just left: the moment the user has seen how it went.
-        if wasBusy, list.isEmpty, listener == nil, !removing, settings.asksToRate, Ratings.isDue(after: unrated, last: settings.askedToRate, now: now) { askForRating() }
+        if wasBusy, list.isEmpty, listener == nil, !removing, settings.asksToRate, Ratings.isDue(after: unrated.count, last: settings.askedToRate, now: now) { askForRating() }
     }
 
     /// Off the screen, or back to the setup card it came from.

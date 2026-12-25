@@ -141,6 +141,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             windows.submenu = looks
             menu.addItem(windows)
         }
+        if let learned = learnedMenu() {
+            let item = NSMenuItem(title: "What Ditto Has Learned", action: nil, keyEquivalent: "")
+            item.submenu = learned
+            menu.addItem(item)
+        }
         menu.addItem(.separator())
         menu.addItem(updates.item())
         let rate = MenuAction("Ask How Ditto Is Doing") { [jobs] in jobs.settings.asksToRate.toggle() }
@@ -220,6 +225,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item.state = .on
             menu.addItem(item)
         }
+        return menu
+    }
+
+    /// Requests that worked, so similar ones go quicker. nil = none yet.
+    private func learnedMenu() -> NSMenu? {
+        let recipes = Recipes(), all = recipes.learned(), most = 20
+        guard !all.isEmpty else { return nil }
+        let menu = NSMenu()
+        menu.addItem(.sectionHeader(title: "Click One to Forget It"))
+        for (request, atOnce) in all.prefix(most) {
+            let item = MenuAction(request.count > 52 ? request.prefix(50).trimmingCharacters(in: .whitespaces) + "…" : request) { recipes.forget([request]) }
+            if atOnce { item.subtitle = "Done at once, without the AI" }
+            menu.addItem(item)
+        }
+        if all.count > most { menu.addItem(label("And \(all.count - most) older ones")) }
+        menu.addItem(.separator())
+        menu.addItem(MenuAction("Forget All") { recipes.forgetAll() })
         return menu
     }
 

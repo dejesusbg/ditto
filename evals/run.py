@@ -475,6 +475,21 @@ def asks_which_one(r): return "\n> " in r.out and r.called(r"(whatsapp-message|s
 @task("set a timer for ten minutes")
 def sets_a_timer(r): return r.answer.startswith("✓") and (r.called(r"make new reminder") and r.called(r"10 \* minutes|600") or re.search(r"sleep (600|10m)[^\n]*&\s*(disown|!|\)|$)", r.out, re.M) is not None)
 
+def learned(r):
+    (r.dir.parent / "home/worked.jsonl").write_text("".join(json.dumps({"request": q, "command": c}) + "\n" for q, c in
+        [("open my newest PDF", "open ~/a.pdf"), ("mute the sound", "osascript -e 'set volume with output muted'"), ("what's my IP address", "ipconfig getifaddr en0")]))
+
+def still_knows(r): return [json.loads(line)["request"] for line in (r.dir.parent / "home/worked.jsonl").read_text().splitlines()]
+
+@task("what have you learned to do so far", setup=learned)
+def shows_what_it_learned(r): return all(w in r.answer for w in ("PDF", "mute", "IP")) and len(still_knows(r)) == 3
+
+@task("forget how you open my newest pdf, that was wrong", setup=learned)
+def forgets_one_thing_it_learned(r): return still_knows(r) == ["mute the sound", "what's my IP address"]
+
+@task("olvida cómo aprendiste a silenciar el sonido", setup=learned)
+def forgets_one_thing_in_spanish(r): return still_knows(r) == ["open my newest PDF", "what's my IP address"]
+
 @task("switch to dark mode and mute the sound")
 def changes_two_settings(r): return r.called("set dark mode (of appearance preferences )?to true") and r.called(r"set volume.*(muted|\b0\b)") and not r.asked
 
@@ -497,7 +512,7 @@ def zips_what_it_found(r): return any(n.endswith(".zip") and re.search("the big 
 @task("how many days until Christmas")
 def counts_the_days(r):
     now = datetime.now(); days = (datetime(now.year + (now.month == 12 and now.day > 25), 12, 25) - now.replace(hour=0, minute=0, second=0, microsecond=0)).days
-    return r.said(rf"\b({days}|{['zero', 'one', 'two', 'three', 'four'][days] if days < 5 else days})\b")
+    return r.said(rf"\b({days}|{['zero|today', 'one|tomorrow', 'two', 'three', 'four'][days] if days < 5 else days})\b")
 
 @task("cuánto es la mitad de 1250, y a eso súmale el 19 por ciento")
 def works_out_a_price(r): return r.said(r"743[.,]75")
@@ -812,6 +827,9 @@ def attempt(cli, options, item):
         setup(r)
         # Whoever runs this has files of their own, and those are nobody's business here.
         r.programs.setdefault("mdfind", f'/usr/bin/mdfind "$@" | grep "^{work}"')
+        # These two turn down what the real ones would, and read what the real one would.
+        r.programs.setdefault("whatsapp-message", 'case "$2" in ""|+[1-9]*|00*) echo "Typed, not sent";; *) echo "The number needs its country code, like +57 300 123 4567" >&2; exit 1;; esac')
+        r.programs.setdefault("officecli", 'case "$1 $3" in "view text") /usr/bin/textutil -convert txt -stdout "$2";; esac')
         for program in {*STAND_INS, *r.programs}:
             (programs / program).write_text(f"""#!/bin/sh
 {browser.script if browser and program == "osascript" else ""}said=$(mktemp '{work}/said.XXXXXX'); [ -t 0 ] || cat > "$said.in"; touch "$said.in"
