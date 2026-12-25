@@ -14,6 +14,9 @@ public struct Shell: Sendable {
     public var folder: URL
     public var timeout: TimeInterval
 
+    /// What trusted tools want set while they run.
+    var settings: [String: String] = [:]
+
     public init(path: String, folder: URL = FileManager.default.homeDirectoryForCurrentUser, timeout: TimeInterval = 1800) {
         self.path = path
         self.folder = folder
@@ -57,7 +60,7 @@ public struct Shell: Sendable {
         process.executableURL = URL(filePath: program)
         process.arguments = arguments
         process.currentDirectoryURL = folder
-        process.environment = Self.environment(path: path)
+        process.environment = Self.environment(path: path, settings)
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = handle
         process.standardError = handle
@@ -144,8 +147,8 @@ public struct Shell: Sendable {
 
     public static func quote(_ text: String) -> String { "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'" }
 
-    static func environment(path: String) -> [String: String] {
-        var env = ProcessInfo.processInfo.environment
+    static func environment(path: String, _ more: [String: String] = [:]) -> [String: String] {
+        var env = ProcessInfo.processInfo.environment.merging(more) { $1 }
         env["PATH"] = path
         env["LANG"] = env["LANG"] ?? "en_US.UTF-8"
         env["NO_COLOR"] = "1"

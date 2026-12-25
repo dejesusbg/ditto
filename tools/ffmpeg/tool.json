@@ -23,5 +23,10 @@
   "question": "Write over a file?",
   "asks": [
     "-y"
+  ],
+  "examples": [
+    { "say": "turn clip.mov in {folder} into a gif", "expect": ["clip.mov", ".gif"], "files": ["clip.mov"] },
+    { "say": "cut the first ten seconds off talk.mp4 in {folder}", "expect": ["-ss", "talk.mp4"], "files": ["talk.mp4"] },
+    { "say": "save the sound of talk.mp4 in {folder} as an mp3", "expect": ["talk.mp4", "-vn|.mp3|.m4a"], "files": ["talk.mp4"] }
   ]
 }

@@ -63,7 +63,11 @@ struct Sandbox: Sendable, Equatable {
 
     /// `DITTO_ONLY_WRITES` names the one folder in the user's home that commands may write to, for trying things
     /// out: a test that goes astray can't touch anyone's real files.
-    private static let only = ProcessInfo.processInfo.environment["DITTO_ONLY_WRITES"]
+    static let only = ProcessInfo.processInfo.environment["DITTO_ONLY_WRITES"]
+
+    /// While trying things out, nothing reaches the user's own apps or the web, however it's spelled: stand-ins with the same names answer.
+    /// AppleScript itself stays, inside the sandbox, because the small PDF tools are written in it.
+    static let tries = "(deny process-exec* \(["shortcuts", "open", "curl"].map { "(literal \"/usr/bin/\($0)\")" }.joined(separator: " "))) (deny appleevent-send)"
 
     /// Says so when what a command printed is this sandbox at work, and not macOS asking for a permission.
     static func stopped(_ text: String) -> Bool {
@@ -104,8 +108,9 @@ struct Sandbox: Sendable, Equatable {
         (deny file-write* \(Set(frozen).sorted().map { "(subpath \(quoted($0)))" }.joined(separator: " ")))
         \(Self.only.map { "(deny file-write* (subpath \(quoted(Private.absolute("~"))))) (allow file-write* (subpath \(quoted(Self.real($0)))))" } ?? "")
         \(opens.isEmpty ? #"(deny process-exec* (literal "/usr/bin/security"))"# : "")
-        (allow process-exec* (with no-sandbox) (literal "/bin/ps") (literal "/usr/bin/top") (literal "/usr/bin/osascript") (literal "/usr/bin/shortcuts"))
+        (allow process-exec* (with no-sandbox) (literal "/bin/ps") (literal "/usr/bin/top")\(Self.only == nil ? #" (literal "/usr/bin/osascript") (literal "/usr/bin/shortcuts")"# : ""))
         \(isBlind ? #"(deny process-exec* (literal "/usr/bin/osascript") (literal "/usr/bin/shortcuts")) (deny appleevent-send)"# : "")
+        \(Self.only == nil ? "" : Self.tries)
         """
     }
 

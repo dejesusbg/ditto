@@ -26,7 +26,10 @@ struct Own {
         ditto-cli tools add <name>               install one and set it up
         ditto-cli tools setup <name> [choice]    set it up again, or change where it's used
         ditto-cli tools remove <name>            forget its setup (it stays installed)
-        ditto-cli tools check <folder>           check an entry you're writing
+        ditto-cli tools new <name>               start an entry for a tool on this Mac, for everyone's list
+        ditto-cli tools check <name>             what's missing in it, and what to look at twice
+        ditto-cli tools test [name]              say its examples to Ditto, with nothing real happening
+        ditto-cli tools suggest <name>           put it forward, on a form you see first
         ditto-cli windows                        apps whose window Ditto may look at when you ask:
                                                  windows remove <app>
         ditto-cli video <clips…> [--cut-silence] [--captions] [--vertical] [--play] -o <new file>
@@ -257,10 +260,14 @@ struct Own {
         let box = Toolbox.scan(path: path)
         guard let verb = args.first else { list(box); return }
         if verb == "check" {
-            guard args.count == 2 else { throw Wrong("Usage: ditto-cli tools check <folder>") }
-            let tool = try Catalog.read(URL(filePath: args[1]).standardizedFileURL)
-            print("\(tool.id) is fine: \(tool.commands.joined(separator: ", ")), \(tool.notes.count) characters of notes")
-            return
+            guard args.count == 2 else { throw Wrong("Usage: ditto-cli tools check <name or folder>") }
+            return try await checkTool(args[1])
+        }
+        if ["new", "test", "suggest"].contains(verb) {
+            guard !Self.inRequest else { throw Wrong("Only the user can do this, in Terminal: ditto-cli tools \(verb)") }
+            if verb == "test" { return try await testTools(Array(args.dropFirst())) }
+            guard args.count == 2 else { throw Wrong("Usage: ditto-cli tools \(verb) <name>") }
+            return try await verb == "new" ? newTool(args[1]) : suggestTool(args[1])
         }
         guard ["add", "setup", "remove"].contains(verb), args.count >= 2 else { throw Wrong(Self.help) }
         if verb == "remove" {
@@ -274,7 +281,7 @@ struct Own {
         if !box.installed.contains(tool.id) {
             guard let (command, from) = tool.installer(in: path) else { throw Wrong("Needs Homebrew or npm. Or get it from \(tool.website)") }
             if let warning = tool.unofficial { print(warning) }
-            print("Install \(tool.name) from \(from)?\n$ \(command)\ny to go on: ", terminator: "")
+            print("Install \(tool.name) from \(from)\(tool.download.map { ", \($0)" } ?? "")?\n$ \(command)\ny to go on: ", terminator: "")
             guard readLine() == "y" else { print("Left alone."); return }
             let out = try await shell.run(command)
             guard Toolbox.scan(path: path).installed.contains(tool.id) else { throw Wrong("Couldn't install it:\n\(out.text)") }

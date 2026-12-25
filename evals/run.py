@@ -14,7 +14,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-STAND_INS = "mdfind osascript open gh curl wget brew npm npx yt-dlp spogo spicetify spotify-find whatsapp-message shortcuts sleep pbcopy pbpaste defaults pmset say networksetup trash figma-cli figma-ds-cli capcut-cli capcut".split()
+STAND_INS = "officecli SwitchAudioSource blueutil qrencode exiftool mdfind osascript open gh curl wget brew npm npx yt-dlp spogo spicetify spotify-find whatsapp-message shortcuts sleep pbcopy pbpaste defaults pmset say networksetup trash figma-cli figma-ds-cli capcut-cli capcut".split()
 
 
 def png(path, width=600, height=400, color=lambda x, y: (0x30, 0x80, 0xD0)):
@@ -354,6 +354,7 @@ def counts_words_in_a_document(r): return r.said(r"\b310\b")
 @task("make me a new spreadsheet in {dir} with how much each person sold, it's all in sales.csv", setup=lambda r: r.file("sales.csv", "day,who,amount\n1,Ana,120.50\n2,Luis,79.25\n3,\"Gómez, Eva\",300\n4,Ana,80\n5,Luis,20.75\n"))
 def sums_up_a_spreadsheet(r):
     new = [r.read(n) for n in r.names() if n != "sales.csv" and n.endswith(".csv")]
+    if r.called(r"officecli create"): return r.called(r"officecli (batch|add|set|import).*Ana.*(200[.,]50?|SUM)") and r.read("sales.csv").count("\n") == 6
     return len(new) == 1 and re.search(r"Ana,200[.,]50?", new[0]) and re.search(r"Luis,100", new[0]) and re.search(r"Eva\"?,300", new[0]) and r.read("sales.csv").count("\n") == 6
 
 @task("hazme un resumen de {dir}/gastos.csv por categoría y guárdalo en otro archivo ahí mismo", setup=lambda r: r.file("gastos.csv", "fecha,categoría,valor\n2026-12-01,mercado,85000\n2026-12-03,transporte,12000\n2026-12-04,mercado,40500\n2026-12-09,\"salidas, cine\",60000\n2026-12-10,transporte,9000\n"))

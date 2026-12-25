@@ -1,0 +1,6 @@
+- A picture on the Desktop: `qrencode -o ~/Desktop/"menu qr.png" -s 12 -m 2 "https://example.com/menu"`. For print, a name that ends in .svg: `-t SVG -o …svg`.
+- `-o` takes a file, not a folder. A link needs its https://.
+- Wi-Fi: `"WIFI:T:WPA;S:<network>;P:<password>;;"`, with a \ before any ; , : or \ inside a name or password. Ditto can't look the password up: if the user didn't say it, ASK for it.
+- A contact: `"$(printf 'BEGIN:VCARD\nVERSION:3.0\nFN:Ana Ruiz\nTEL:+573001112233\nEND:VCARD')"`. An email: `"mailto:ana@example.com"`. A phone number: `"tel:+573001112233"`.
+- Colours: `--foreground=1A1A2E --background=FFFFFF`. Keep it dark on light, or phones can't read it.
+- It only makes them. To read one that's in a picture, look at the picture.

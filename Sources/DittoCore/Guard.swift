@@ -165,6 +165,10 @@ public struct Guard: Sendable {
         if let tool = trusted.first(where: { $0.commands.contains(name) }) {
             if tool.refuses(args) { return .refuse("Ditto doesn't let you use `\(([name] + args.prefix(2)).joined(separator: " "))`") }
             if tool.asks(args) { return .confirm((tool.question ?? "Let Ditto do this in \(tool.name)?") + " | " + ([name] + args.filter { !$0.contains(Commands.unknown) }).joined(separator: " ").prefix(48)) }
+            for file in tool.edited(args) {
+                if case .refuse(let why) = write(file) { return .refuse(why) }
+                if file.contains(Commands.unknown) || file.contains("{") { return .fix("write out the whole path of the file that \(name) changes, or a pattern like folder/*.jpg, so Ditto can keep the original") }
+            }
             for path in tool.outputs(args) { let v = exists(path, name); if v != .ok { return v } }
             return outside(args)
         }

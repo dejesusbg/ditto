@@ -95,7 +95,7 @@ public final class Conversation: @unchecked Sendable {
             let others = Set(turns.filter { $0.id != id && $0.at >= turns[i].at }.flatMap { ($0.changes?.moved ?? []) + ($0.changes?.made ?? []) })
             new.moved.removeAll(where: others.contains)
             new.made.removeAll(where: others.contains)
-            if new.isEmpty { turns[i].didMore = true }  // it must have done something
+            if new.isEmpty, !new.isKept { turns[i].didMore = true }  // it must have done something
             turns[i].changes?.add(new)
         }
     }

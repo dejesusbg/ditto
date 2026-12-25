@@ -55,7 +55,13 @@ public struct Runner: Sendable {
     var scan: @Sendable (_ path: String) -> Toolbox = { Toolbox.scan(path: $0) }
     /// The apps that are open.
     var open: @Sendable () -> [String] = { Toolbox.open() }
-    var trash: @Sendable (_ path: String) throws -> Void = { try FileManager.default.trashItem(at: URL(filePath: $0), resultingItemURL: nil) }
+    var trash: @Sendable (_ path: String) throws -> Void = { path in
+        // While trying things out, made-up files stay out of the user's Trash.
+        guard let only = Sandbox.only else { return try FileManager.default.trashItem(at: URL(filePath: path), resultingItemURL: nil) }
+        let bin = URL(filePath: only).appending(path: "trash/\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        try FileManager.default.moveItem(atPath: path, toPath: bin.appending(path: (path as NSString).lastPathComponent).path)
+    }
     public var eyes = Eyes.real
     /// Makes the AI that decides whether the user has to be asked, with `Judge.system`. Without it they always are.
     public var judging: (@Sendable () throws -> any Session)?
@@ -770,7 +776,25 @@ public struct Runner: Sendable {
     private func run(_ command: String, replaces: Bool, box: Toolbox, user: User) async throws -> Shell.Output {
         let isWatched = Changes.isAll(of: command) && !guardian(in: box).onlyLooks(command) && !Guard.onlyPrints(command)
         let before = isWatched ? Changes.Before(command, from: shell.folder) : nil
-        defer { if isWatched { user.changed(before?.changes()) } }
+        let edited = Changes.edited(by: command, trusted: box.trusted, from: shell.folder.path)
+        defer {
+            if isWatched {
+                var changes = before?.changes(kept: Set(edited))
+                changes?.isKept = !edited.isEmpty
+                user.changed(changes)
+            }
+        }
+        // The user's own files, before a tool changes them in place. What this request made or kept already isn't theirs to lose.
+        if let folder = edited.first(where: Changes.isFolder) {
+            return .init(code: 1, text: "Not run: write out which files in \((folder as NSString).lastPathComponent) it changes, like \(folder)/*.jpg, so Ditto can keep the originals.")
+        }
+        for file in edited where user.visit.isNew(file) && FileManager.default.fileExists(atPath: file) {
+            do { try Changes.keep(file, trash: trash) } catch {
+                return .init(code: 1, text: "Not run: Ditto couldn't keep the original of \((file as NSString).lastPathComponent). Work on a copy with another name (cp -n), and SAY what it's called.")
+            }
+        }
+        var shell = shell
+        shell.settings = box.trusted.compactMap(\.env).reduce(into: [:]) { $0.merge($1) { $1 } }
         return try await shell.run(command, sandbox: Sandbox(for: command, trusted: box.trusted, allowed: Set(setups.allowed)), replaces: replaces)
     }
 
@@ -799,7 +823,7 @@ public struct Runner: Sendable {
             }
         }
         user.undid(id)
-        return back.isEmpty && !changes.moved.isEmpty ? .over(.cant("Those files can’t go back")) : .ran(.init(code: 0, text: words))
+        return back.isEmpty && !changes.moved.isEmpty ? .over(.cant(changes.isKept && changes.moved.allSatisfy(\.isAway) ? "It was changed again since. The original is in the Trash" : "Those files can’t go back")) : .ran(.init(code: 0, text: words))
     }
 
     // MARK: Tools
@@ -910,7 +934,7 @@ public struct Runner: Sendable {
         guard let (command, from) = tool.installer(in: shell.path) else { return .over(.missing(tool)) }
         let package = (tool.install?.brew ?? tool.install?.npm ?? tool.id).split(separator: "/").last.map(String.init) ?? tool.id
         let title = package == tool.name.lowercased() ? tool.name : "\(package) for \(tool.name)"
-        switch await user.ask("Install \(title)? | From \(from). \(tool.unofficial ?? tool.about + ".")", command) {
+        switch await user.ask("Install \(title)? | From \(from)\(tool.download.map { ", \($0)" } ?? ""). \(tool.unofficial ?? tool.about + ".")", command) {
         case .yes: if tool.unofficial != nil { setups.allow(tool.id) }
         case .no: return .over(.declined)
         case .said(let words): standsAlone = false; return .said(words)

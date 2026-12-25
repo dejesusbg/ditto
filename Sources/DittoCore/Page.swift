@@ -371,6 +371,7 @@ public final class Visit: @unchecked Sendable {
     private var _heard: [String]
     private var _site: Source?
     private var _small = 0
+    private var _files: Set<String> = []
     /// What was read or looked at in one of the last few requests, which this one knows about.
     let before: Source?
     /// The app that was in front.
@@ -388,6 +389,9 @@ public final class Visit: @unchecked Sendable {
         (_heard, self.front, self.window, self.turn, self.before) = ([request], front, window, turn, before)
         isFollowUp = window.map { last == .window($0.app) } == true && Prompt.goesOn(request)
     }
+
+    /// Whether this request comes to that file for the first time.
+    func isNew(_ file: String) -> Bool { lock.withLock { _files.insert(file).inserted } }
 
     var tab: Page.Tab? { get { lock.withLock { _tab } } set { lock.withLock { _tab = newValue } } }
     var controls: [Int: Control] { get { lock.withLock { _controls } } set { lock.withLock { _controls = newValue } } }

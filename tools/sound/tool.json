@@ -1,0 +1,14 @@
+{
+  "name": "SwitchAudioSource",
+  "commands": ["SwitchAudioSource"],
+  "about": "Change which speakers, headphones or microphone the Mac uses, and mute the microphone",
+  "website": "https://github.com/deweller/switchaudio-osx",
+  "license": "MIT",
+  "words": ["speakers", "headphones", "airpods", "microphone", "mic", "sound"],
+  "install": {"brew": "switchaudio-osx"},
+  "examples": [
+    { "say": "play the sound through the monitor", "expect": ["-s", "LG UltraFine"], "prints": "MacBook Pro Speakers\nLG UltraFine Display Audio\nAirPods Pro" },
+    { "say": "use the microphone of my headset", "expect": ["-s", "Jabra", "input"], "prints": "MacBook Pro Microphone\nJabra Evolve2 65" },
+    { "say": "mute my microphone", "expect": ["-m mute", "input"] }
+  ]
+}

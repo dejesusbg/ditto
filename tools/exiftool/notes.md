@@ -1,0 +1,5 @@
+- What a photo says: `exiftool -s -DateTimeOriginal -Model -LensModel -GPSPosition -n photo.jpg`. Everything: `exiftool photo.jpg`. With `-n` the place is plain numbers: `open "https://maps.apple.com/?ll=4.6,-74.1"` shows it.
+- Take the place out: `exiftool -overwrite_original -gps:all= -xmp:geotag= ~/Desktop/trip/*.jpg`. Take everything out: `-all= -tagsfromfile @ -orientation -icc_profile`. Ditto keeps the originals in the Trash. Name the files, not the folder.
+- Name photos after when they were taken: `exiftool -d "%Y-%m-%d %H.%M.%S%%-c.%%e" "-filename<DateTimeOriginal" *.jpg`. Files without a date are left alone: say how many.
+- Wrong clock on the camera: `exiftool -overwrite_original "-AllDates+=1:00" *.jpg` is an hour later.
+- It works for videos and PDFs too, for example `exiftool -overwrite_original -Title="Lease" file.pdf`. In a PDF or a video, what's taken out can be recovered: say so.

@@ -43,5 +43,9 @@
   ],
   "asks": ["playlist remove", "playlist unfollow", "library tracks remove", "library albums remove", "library artists unfollow", "queue clear"],
   "question": "Remove this from your Spotify?",
-  "values": ["--config", "--profile", "--timeout", "--market", "--language", "--device", "--engine", "--auth"]
+  "values": ["--config", "--profile", "--timeout", "--market", "--language", "--device", "--engine", "--auth"],
+  "examples": [
+    { "say": "play my discover weekly", "expect": ["playlists|playlist"], "prints": "spotify:playlist:37i9dQZEVXcABC\tDiscover Weekly\tSpotify" },
+    { "say": "put on the album be the cowboy by mitski", "expect": ["album", "cowboy"], "prints": "spotify:album:1Mo92913G2bbA8Q\tBe the Cowboy\tMitski" }
+  ]
 }

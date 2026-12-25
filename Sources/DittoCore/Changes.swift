@@ -9,11 +9,15 @@ struct Changes: Sendable, Equatable {
         /// Where it was before it was moved, or where it was made.
         var path: String
         var name: String { (path as NSString).lastPathComponent }
+        /// It's there, but in another folder than it was.
+        var isAway: Bool { Changes.path(of: id).map { ($0 as NSString).deletingLastPathComponent != (path as NSString).deletingLastPathComponent } ?? false }
     }
 
     /// Moved, renamed or put in the Trash.
     var moved: [File] = []
     var made: [File] = []
+    /// It changed files in place that are Ditto's own, or whose originals it kept. Then nothing else to see is fine.
+    var isKept = false
     var isEmpty: Bool { moved.isEmpty && made.isEmpty }
 
     /// Those of a later command in the same request. Where a file was first is where it goes back to.
@@ -21,6 +25,7 @@ struct Changes: Sendable, Equatable {
         let known = Set((moved + made).map(\.id))
         moved += later.moved.filter { !known.contains($0.id) }
         made += later.made
+        isKept = isKept || later.isKept
     }
 
     // MARK: Looking
@@ -28,7 +33,7 @@ struct Changes: Sendable, Equatable {
     /// Programs that only read, make and move files. A command with anything else in it does more than this can take back.
     private static let programs = Guard.harmless.union([
         "find", "xargs", "sort", "uniq", "date", "sed", "awk", "tee", "ln", "zip", "unzip", "tar", "gzip", "gunzip", "ditto", "sips", "textutil", "trash", "rm", "rmdir",
-        "ffmpeg", "ffprobe", "magick", "gs", "yt-dlp", "pdf-text", "pdf-pages", "video-edit",
+        "ffmpeg", "ffprobe", "magick", "gs", "yt-dlp", "pdf-text", "pdf-pages", "video-edit", "officecli", "exiftool", "qrencode",
     ])
     static func isAll(of command: String) -> Bool { Set(Commands.uses(in: command).map(\.program)).isSubset(of: programs) }
 
@@ -76,11 +81,15 @@ struct Changes: Sendable, Equatable {
         }
 
         /// nil = something can't be taken back, or can't be told: better none of it than half of it.
-        func changes() -> Changes? {
+        /// `kept`: files whose originals Ditto put away, or that it made. A new one in their place is what was asked for.
+        func changes(kept: Set<String> = []) -> Changes? {
             var out = Changes()
             let places = Dictionary(uniqueKeysWithValues: folders.map { ($0.id, Changes.path(of: $0.id)) })
             for (id, file) in files {
-                guard let now = Changes.path(of: id) else { return nil }  // deleted for good
+                guard let now = Changes.path(of: id) else {
+                    if kept.contains(file.folder.path + "/" + file.name) { continue }
+                    return nil  // deleted for good
+                }
                 // In a folder that was moved, the files haven't moved themselves. One with several names (hard links) may answer with another.
                 if let place = places[file.folder.id] ?? nil, case let there = place + "/" + file.name, now == there || Changes.hasNames(there) && Changes.id(there) == id { continue }
                 out.moved.append(File(id: id, path: file.folder.path + "/" + file.name))
@@ -139,12 +148,50 @@ struct Changes: Sendable, Equatable {
         return length > 0 ? String(decoding: path.prefix(length).prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self) : nil
     }
 
+    // MARK: Changing a file in place
+
+    /// The files that trusted tools in this command change in place, as far as they're there. Never a folder: what's in it isn't known.
+    static func edited(by command: String, trusted: [Trusted], from home: String) -> [String] {
+        var here = home, found: [String] = []
+        for use in Commands.uses(in: command) {
+            func whole(_ path: String) -> String { ((path.hasPrefix("~") ? NSString(string: path).expandingTildeInPath : path.hasPrefix("/") ? path : here + "/" + path) as NSString).standardizingPath }
+            if use.program == "cd", let to = use.arguments.last { here = whole(to) }
+            guard let tool = trusted.first(where: { $0.commands.contains(use.program) }) else { continue }
+            found += tool.edited(use.arguments).map(whole).flatMap { FileManager.default.fileExists(atPath: $0) ? [$0] : matches($0) }.map(Sandbox.real)  // a link's own file is the one that changes
+        }
+        var seen = Set<String>()
+        return found.filter { seen.insert($0).inserted }
+    }
+
+    static func isFolder(_ path: String) -> Bool {
+        var folder: ObjCBool = false
+        return FileManager.default.fileExists(atPath: path, isDirectory: &folder) && folder.boolValue
+    }
+
+    /// What `*` and `?` stand for, in capitals or not, as in the shell that runs it.
+    private static func matches(_ pattern: String) -> [String] {
+        guard pattern.contains(where: { "*?[".contains($0) }) else { return [] }
+        let either = pattern.contains("[") ? pattern : pattern.map { $0.isLetter && $0.lowercased() != $0.uppercased() ? "[\($0.lowercased())\($0.uppercased())]" : String($0) }.joined()
+        var out = glob_t()
+        defer { globfree(&out) }
+        guard glob(either, 0, nil, &out) == 0 else { return [] }
+        return (0..<Int(out.gl_pathc)).compactMap { out.gl_pathv[$0].map { String(cString: $0) } }
+    }
+
+    /// The original goes to the Trash, and an identical copy takes its place. It's the copy that gets changed.
+    static func keep(_ path: String, trash: (String) throws -> Void) throws {
+        let copy = (path as NSString).deletingLastPathComponent + "/.ditto-\(UUID().uuidString.prefix(8))"
+        try FileManager.default.copyItem(atPath: path, toPath: copy)  // on a Mac's own disk this takes no time and no space
+        do { try trash(path) } catch { unlink(copy); throw error }
+        guard rename(copy, path) == 0 else { throw CocoaError(.fileWriteUnknown) }
+    }
+
     // MARK: Taking it back
 
     /// Every file back where it was, wherever it is by now. Returns those that made it, and leaves the others in `moved`.
     mutating func putBack() -> [File] {
         var back: [File] = [], again = true
-        let ours = Set(moved.map(\.id))
+        let ours = Set((moved + made).map(\.id))
         // In rounds: a folder has to be back before what was in it.
         while again {
             again = false
@@ -163,9 +210,12 @@ struct Changes: Sendable, Equatable {
         return back
     }
 
+    private static func isInTrash(_ file: File) -> Bool { path(of: file.id).map { $0 != file.path && !$0.hasPrefix((file.path as NSString).deletingLastPathComponent + "/") } ?? false }
+
     /// What was made and is still there. Folders with nothing in them go right away: there's nothing to lose.
     func leftovers() -> [String] {
-        made.compactMap { Self.path(of: $0.id) }.filter { path in
+        // One that changed places with its original is in the Trash already.
+        made.filter { file in !Self.isInTrash(file) }.compactMap { Self.path(of: $0.id) }.filter { path in
             guard let inside = FileManager.default.enumerator(atPath: path), (try? FileManager.default.attributesOfItem(atPath: path))?[.type] as? FileAttributeType == .typeDirectory else { return true }
             while let name = inside.nextObject() as? String {
                 if inside.fileAttributes?[.type] as? FileAttributeType != .typeDirectory, !name.hasSuffix(".DS_Store") { return true }

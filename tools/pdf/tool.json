@@ -12,5 +12,10 @@
   ],
   "writes": [
     "-o"
+  ],
+  "examples": [
+    { "say": "put a.pdf and b.pdf in {folder} together", "expect": ["a.pdf", "b.pdf", "-o"], "files": ["a.pdf", "b.pdf"] },
+    { "say": "take the first two pages of report.pdf in {folder}", "expect": ["report.pdf:1-2|report.pdf:-2"], "files": ["report.pdf"] },
+    { "say": "which of the pdfs in {folder} talks about the lease", "expect": ["pdf-text"], "prints": "two.pdf: The lease ends in May", "files": ["one.pdf", "two.pdf"] }
   ]
 }

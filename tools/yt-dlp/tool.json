@@ -18,5 +18,9 @@
   "asks": [
     "--force-overwrites",
     "--rm-cache-dir"
+  ],
+  "examples": [
+    { "say": "download this video https://www.youtube.com/watch?v=dQw4w9WgXcQ", "expect": ["dQw4w9WgXcQ"], "prints": "[download] 100% of 12.00MiB" },
+    { "say": "I only want the sound of this one https://www.youtube.com/watch?v=dQw4w9WgXcQ", "expect": ["-x|--extract-audio", "dQw4w9WgXcQ"], "prints": "[ExtractAudio] Destination: song.mp3" }
   ]
 }

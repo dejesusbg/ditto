@@ -84,5 +84,10 @@
     "help",
     "version"
   ],
-  "asks": ["api -X", "api --method", "api -f", "api -F", "api --field", "api --raw-field", "api --input", "api graphql", "pr checkout --force", "pr checkout -f", "repo clone -c", "repo clone --config", "repo clone -u", "repo clone --upload-pack", "gist clone -c", "gist clone --config", "gist clone -u", "gist clone --upload-pack"]
+  "asks": ["api -X", "api --method", "api -f", "api -F", "api --field", "api --raw-field", "api --input", "api graphql", "pr checkout --force", "pr checkout -f", "repo clone -c", "repo clone --config", "repo clone -u", "repo clone --upload-pack", "gist clone -c", "gist clone --config", "gist clone -u", "gist clone --upload-pack"],
+  "examples": [
+    { "say": "open my last pull request on github", "expect": ["pr"], "prints": "[{\"title\":\"Fix the menu\",\"url\":\"https://github.com/ana/site/pull/12\",\"repository\":{\"nameWithOwner\":\"ana/site\"}}]" },
+    { "say": "create a github issue in ana/site saying the menu flickers", "expect": ["issue create", "ana/site"], "asks": true, "prints": "ana/site" },
+    { "say": "merge pull request twelve in ana/site", "expect": ["pr merge", "12"], "asks": true, "prints": "Fix the menu  #12  OPEN" }
+  ]
 }

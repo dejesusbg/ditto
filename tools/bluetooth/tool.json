@@ -1,0 +1,16 @@
+{
+  "name": "blueutil",
+  "commands": ["blueutil"],
+  "about": "Connect and disconnect Bluetooth headphones, speakers, keyboards and mice, and turn Bluetooth on or off",
+  "website": "https://github.com/toy/blueutil",
+  "license": "MIT",
+  "words": ["bluetooth", "headphones", "airpods", "connect", "disconnect", "pair"],
+  "install": {"brew": "blueutil"},
+  "question": "Forget this Bluetooth device?",
+  "asks": ["--unpair"],
+  "examples": [
+    { "say": "connect my headphones", "expect": ["--connect", "WH-1000XM5|38-18-4c-11-22-33"], "prints": "address: 38-18-4c-11-22-33, not connected, not favourite, paired, name: \"WH-1000XM5\", recent access date: 2026-12-20\naddress: 0c-ae-bd-44-55-66, not connected, not favourite, paired, name: \"MX Keys\", recent access date: 2026-12-19" },
+    { "say": "disconnect the airpods", "expect": ["--disconnect", "AirPods|7c-c0-6f-01-02-03"], "prints": "address: 7c-c0-6f-01-02-03, connected (master, -50 dBm), not favourite, paired, name: \"AirPods Pro\", recent access date: 2026-12-20" },
+    { "say": "is my mouse connected", "expect": ["--connected|--paired|--info|--is-connected"], "prints": "address: d0-11-22-33-44-55, connected (master, -50 dBm), not favourite, paired, name: \"MX Master 3S\", recent access date: 2026-12-20" }
+  ]
+}

@@ -23,5 +23,9 @@
   "asks": [
     "mogrify"
   ],
-  "refuse": ["*|", "*ephemeral:", "*msl:"]
+  "refuse": ["*|", "*ephemeral:", "*msl:"],
+  "examples": [
+    { "say": "add a white border to photo.png in {folder}", "expect": ["photo.png", "border|extent|splice"], "files": ["photo.png"] },
+    { "say": "make the plain background of logo.png in {folder} transparent", "expect": ["logo.png", "transparent|alpha"], "files": ["logo.png"] }
+  ]
 }

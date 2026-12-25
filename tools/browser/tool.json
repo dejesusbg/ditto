@@ -37,5 +37,10 @@
         ]
       }
     ]
-  }
+  },
+  "examples": [
+    { "say": "sum up this page", "expect": ["page read"], "front": "Google Chrome" },
+    { "say": "which one is the cheapest here", "expect": ["page read|page find"], "front": "Google Chrome" },
+    { "say": "rellena esto con mi nombre, Ana Ruiz", "expect": ["page read"], "front": "Google Chrome" }
+  ]
 }

@@ -17,5 +17,9 @@
   "writes": [
     "-sOutputFile",
     "-o"
+  ],
+  "examples": [
+    { "say": "make report.pdf in {folder} smaller", "expect": ["pdfwrite", "report.pdf"], "files": ["report.pdf"] },
+    { "say": "this is too big to email, compress scan.pdf in {folder}", "expect": ["pdfwrite", "scan.pdf"], "files": ["scan.pdf"] }
   ]
 }

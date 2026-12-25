@@ -1,0 +1,14 @@
+{
+  "name": "qrencode",
+  "commands": ["qrencode"],
+  "about": "Make QR codes for links, Wi-Fi, contacts or any text",
+  "website": "https://fukuchi.org/works/qrencode/",
+  "license": "LGPL-2.1-or-later",
+  "words": ["qr"],
+  "install": {"brew": "qrencode"},
+  "writes": ["-o", "--output"],
+  "examples": [
+    { "say": "make a qr code for https://example.com/menu and save it in {folder}", "expect": ["-o", "https://example.com/menu"] },
+    { "say": "a qr so my guests can get on the wifi, the network is Casa Ruiz and the password is mango2026, put it in {folder}", "expect": ["WIFI:", "Casa Ruiz", "mango2026"] }
+  ]
+}

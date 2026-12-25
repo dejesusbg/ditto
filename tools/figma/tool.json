@@ -68,5 +68,10 @@
     "daemon",
     "status"
   ],
-  "writes": ["--save"]
+  "writes": ["--save"],
+  "examples": [
+    { "say": "rename the selected layers to card one, card two and card three", "expect": ["eval|rename"], "prints": "3 renamed", "front": "Figma" },
+    { "say": "make this 320 wide", "expect": ["320"], "prints": "[{\"id\":\"4:2\",\"name\":\"Card\",\"type\":\"FRAME\",\"w\":280,\"h\":120}]", "front": "Figma" },
+    { "say": "what do you think of this design", "expect": ["verify"], "prints": "Nothing is selected", "front": "Figma" }
+  ]
 }

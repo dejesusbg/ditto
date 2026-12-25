@@ -14,6 +14,7 @@
 	<key>LSUIElement</key><true/>
 	<key>NSMicrophoneUsageDescription</key><string>Ditto listens only while you hold its key. Your voice is turned into text on this Mac.</string>
 	<key>NSSpeechRecognitionUsageDescription</key><string>Ditto turns what you say into text on this Mac.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key><string>Ditto connects the headphones, keyboards and other devices you ask for.</string>
 	<key>NSAppleEventsUsageDescription</key><string>Ditto does what you asked for in this app.</string>
 </dict>
 </plist>

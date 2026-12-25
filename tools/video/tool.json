@@ -26,5 +26,9 @@
   ],
   "writes": [
     "-o"
+  ],
+  "examples": [
+    { "say": "put the clips in {folder} together and cut the silences", "expect": ["--cut-silence", "-o"], "prints": "0:42, 6 silences cut", "files": ["1 intro.mov", "2 demo.mov"] },
+    { "say": "add captions to talk.mov in {folder} and make it vertical", "expect": ["--captions", "--vertical", "talk.mov"], "prints": "0:30, vertical, with captions", "files": ["talk.mov"] }
   ]
 }

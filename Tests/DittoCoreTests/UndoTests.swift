@@ -40,6 +40,53 @@ import Testing
         #expect(names == ["IMG_2.png", "IMG_9.png", "notes.txt"] && text("IMG_9.png") == "IMG_9.png")
     }
 
+    // A tool that changes the user's own file: the original waits in the Trash, and undo swaps the two.
+    @Test func aFileChangedInPlaceComesBack() async throws {
+        var r = runner()
+        var tool = Trusted(name: "Office", commands: ["officecli"], about: "Changes files for a test", website: "https://example.com", license: "MIT", words: ["office"], install: nil)
+        (tool.id, tool.edits, tool.env) = ("office", ["set"], ["OFFICECLI_QUIET": "yes"])
+        // `officecli set <file> <words>`
+        let bin = folder.appending(path: ".bin")
+        try files.createDirectory(at: bin, withIntermediateDirectories: true)
+        try "#!/bin/sh\n[ \"$OFFICECLI_QUIET\" = yes ] && { cat \"$2\"; printf %s \"$3\"; } > \"$2.new\" && mv \"$2.new\" \"$2\"\n".write(to: bin.appending(path: "officecli"), atomically: true, encoding: .utf8)
+        try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: bin.appending(path: "officecli").path)
+        r.box = Toolbox(tools: [], apps: [], trusted: [tool], installed: ["office"])
+        r.shell = Shell(path: "\(bin.path):/usr/bin:/bin", folder: folder, timeout: 10)
+        r.setups.setReady(tool, choice: nil)
+        try make("budget", "other")
+        // Twice in one request: only the first original counts. The tool writes a new file each time, as most do.
+        _ = await r.run("change the budget", session: FakeSession(["RUN: One\nofficecli set budget -one", "LAST: Changed\nofficecli set budget -two"]), ask: { q, _ in Issue.record("asked \(q)"); return .no })
+        #expect(text("budget") == "budget-one-two" && (try? files.contentsOfDirectory(atPath: trash.path)) == ["budget"])
+        #expect(await undo(r) == .done("Put budget back | in \(folder.lastPathComponent)"))
+        #expect(text("budget") == "budget" && text("other") == "other" && names.filter { !$0.hasPrefix(".") } == ["budget", "other"])
+        // Something else wrote it again in the meantime: it isn't touched, and the original isn't lost.
+        try files.removeItem(at: trash.appending(path: "budget"))
+        _ = await r.run("change the budget again", session: FakeSession(["LAST: Changed\nofficecli set budget -three"]), ask: { _, _ in .no })
+        try files.removeItem(at: folder.appending(path: "budget"))
+        try make("budget")
+        #expect(await undo(r) == .cant("It was changed again since. The original is in the Trash"))
+        // Many at once, by a pattern in small letters, and a folder isn't one of them.
+        tool.edits = ["/-+over.*/"]
+        try "#!/bin/sh\nshift\nfor f in \"$@\"; do printf x >> \"$f\"; done\n".write(to: bin.appending(path: "officecli"), atomically: true, encoding: .utf8)
+        r.box = Toolbox(tools: [], apps: [], trusted: [tool], installed: ["office"])
+        try make("A.JPG", "b.jpg")
+        _ = await r.run("clean the photos", session: FakeSession(["LAST: Cleaned\nofficecli -OVER *.jpg"]), ask: { q, _ in Issue.record("asked \(q)"); return .no })
+        #expect(text("A.JPG") == "A.JPGx" && text("b.jpg") == "b.jpgx" && Set((try? files.contentsOfDirectory(atPath: trash.path)) ?? []).isSuperset(of: ["A.JPG", "b.jpg"]))
+        #expect(await undo(r) == .done("Put 2 files back | in \(folder.lastPathComponent)"))
+        #expect(text("A.JPG") == "A.JPG" && text("b.jpg") == "b.jpg")
+        try make("c.jpg")
+        _ = await r.run("clean this folder", session: FakeSession(["RUN: Clean\nofficecli -over .", "SAY: No"]), ask: { _, _ in .no })
+        #expect(text("c.jpg") == "c.jpg")
+        // A link: what it points to is what changes, so that's what is kept.
+        try files.createSymbolicLink(atPath: folder.appending(path: "link.jpg").path, withDestinationPath: folder.appending(path: "c.jpg").path)
+        _ = await r.run("clean the link", session: FakeSession(["LAST: Cleaned\nofficecli -over link.jpg"]), ask: { _, _ in .no })
+        #expect(text("c.jpg") == "c.jpgx" && text("link.jpg") == "c.jpgx" && files.fileExists(atPath: trash.appending(path: "c.jpg").path))
+        tool.edits = ["set"]
+        // Which file it is has to be known before it runs.
+        #expect(Guard(trusted: [tool]).check("for f in *.xlsx; do officecli set \"$f\" x; done") != .ok)
+        guard case .refuse = Guard(trusted: [tool]).check("officecli set ~/.zshrc x") else { Issue.record("changes what starts by itself"); return }
+    }
+
     @Test func aFolderItMadeGoesAndWhatWasInOneStays() async throws {
         let r = runner()
         try make("a.png", "b.png")

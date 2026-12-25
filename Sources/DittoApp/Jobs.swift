@@ -371,6 +371,25 @@ final class Jobs {
         }
     }
 
+    /// Opens GitHub's form, filled in. The user reads it there and sends it, or doesn't.
+    func suggest(_ name: String) {
+        let job = show(.working("Looking up \(name)"))
+        job.task = Task { [weak self] in
+            do {
+                let suggestion = try await Suggestion.of(name, shell: Shell(path: self?.path ?? "", timeout: 40))
+                guard let self, !Task.isCancelled else { return }
+                let what = suggestion.entry == nil ? "Its name and \(suggestion.website)" : "Its name, website and your entry for it"
+                guard await job.ask(.confirm(question: "Suggest \(suggestion.name) for everyone?", details: "\(what) go into a form on GitHub. It’s only public once you send it there.")) == .yes else { return self.remove(job) }
+                if suggestion.isTooLong, let entry = suggestion.entry {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(entry, forType: .string)
+                }
+                NSWorkspace.shared.open(suggestion.form)
+                job.state = .result("Filled in the form", detail: suggestion.isTooLong ? "Paste your entry into it: ⌘V" : "Send it on GitHub if it looks right")
+            } catch is CancellationError {} catch { job.state = .error(error.localizedDescription) }
+        }
+    }
+
     private func card(_ job: Job, _ card: Onboarding.Card, _ met: @Sendable () async -> Bool) async -> Onboarding.Press {
         guard !Task.isCancelled else { return .notNow }
         job.state = .tool(card)

@@ -56,6 +56,7 @@ ditto-cli hearing whisper                  # who writes it down: see below
 ditto-cli names add "Laufey"               # a name to hear right from now on
 ditto-cli key fn                           # the key you hold: fn, right-command or right-option
 ditto-cli tools                            # the trusted list, and what else is on this Mac
+ditto-cli tools new <name>                 # teaches Ditto a tool that's on this Mac: a first draft for you to read
 ditto-cli windows                          # the apps whose window it may look at when you ask
 ditto-cli help                             # the rest
 ```
@@ -128,7 +129,7 @@ too**. Those are under System Settings → Privacy & Security → Automation. Tu
 ## What it can use
 
 1. **Trusted tools.** A [list anyone can add to](../CONTRIBUTING.md): Figma, CapCut, GitHub, git, yt-dlp, ffmpeg,
-   ImageMagick, Ghostscript, PDF tools, Spotify (songs with no sign-in, or your library with one), spicetify and WhatsApp
+   ImageMagick, Ghostscript, PDF tools, PowerPoint, Excel and Word files, QR codes, photo locations and dates, Bluetooth, sound output, Spotify (songs with no sign-in, or your library with one), spicetify and WhatsApp
    (it types the message, you press Return) so far. If a request needs one you don't have, Ditto offers to install it.
    Before the first use it checks that the tool is ready, and shows a card for each thing only you can do, like signing
    in. See them under **Tools** in the menu bar.

@@ -17,5 +17,9 @@
   "refuse": [
     "watch",
     "spotify-updates"
+  ],
+  "examples": [
+    { "say": "add the shuffle extension to spotify", "expect": ["extensions", "shuffle"], "prints": "extensions = " },
+    { "say": "my spotify looks broken since the theme, put it back how it was", "expect": ["restore"] }
   ]
 }

@@ -12,5 +12,9 @@
     "wasap",
     "message",
     "mensaje"
+  ],
+  "examples": [
+    { "say": "tell Laura on whatsapp I'll be ten minutes late", "expect": ["minutes late"], "prints": "Typed" },
+    { "say": "whatsapp the family group that dinner's at eight", "expect": ["eight"], "prints": "Typed" }
   ]
 }

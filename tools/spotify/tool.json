@@ -14,5 +14,9 @@
     "listen",
     "cancion",
     "musica"
+  ],
+  "examples": [
+    { "say": "play pink in the night by mitski", "expect": ["Pink in the Night", "Mitski"], "prints": "spotify:track:0kH1Ka\tPink in the Night\tMitski" },
+    { "say": "put on some jazz", "expect": ["spotify-find"], "prints": "spotify:track:1vA3Lx\tSo What\tMiles Davis" }
   ]
 }

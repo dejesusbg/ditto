@@ -55,10 +55,17 @@
     "rev-list",
     "config get",
     "config list",
+    "config --get",
+    "config --list",
     "worktree list",
     "pull",
     "count-objects",
     "cat-file"
   ],
-  "asks": ["-c", "--config-env", "--exec-path", "branch -d", "branch -D", "branch -m", "branch -M", "branch -f", "branch --force", "branch --delete", "branch --move", "tag -d", "tag -f", "tag --delete", "tag --force", "switch -f", "switch --force", "switch --discard-changes", "switch -C", "commit --no-verify", "commit -n", "remote add", "remote remove", "remote rm", "remote rename", "remote set-url", "remote prune", "fetch --prune", "pull --force", "pull -f", "pull --rebase", "clone -c", "clone --config", "clone -u", "ls-remote --upload-pack", "fetch --upload-pack", "diff --ext-diff", "diff --output", "log --output", "show --output", "grep -O", "reflog expire", "reflog delete", "init --template", "clone --template", "clone --upload-pack", "pull --upload-pack", "ls-remote --exec", "grep --open-files-in-pager"]
+  "asks": ["-c", "--config-env", "--exec-path", "branch -d", "branch -D", "branch -m", "branch -M", "branch -f", "branch --force", "branch --delete", "branch --move", "tag -d", "tag -f", "tag --delete", "tag --force", "switch -f", "switch --force", "switch --discard-changes", "switch -C", "commit --no-verify", "commit -n", "remote add", "remote remove", "remote rm", "remote rename", "remote set-url", "remote prune", "fetch --prune", "pull --force", "pull -f", "pull --rebase", "clone -c", "clone --config", "clone -u", "ls-remote --upload-pack", "fetch --upload-pack", "diff --ext-diff", "diff --output", "log --output", "show --output", "grep -O", "reflog expire", "reflog delete", "init --template", "clone --template", "clone --upload-pack", "pull --upload-pack", "ls-remote --exec", "grep --open-files-in-pager"],
+  "examples": [
+    { "say": "what did I change in the project in {folder}", "expect": ["status|diff|log"], "prints": " M index.html\n M style.css", "files": [".git/", "index.html"] },
+    { "say": "commit everything in {folder}, say it fixes the menu", "expect": ["commit", "menu"], "prints": " M index.html", "files": [".git/", "index.html"] },
+    { "say": "throw away what I changed in the project in {folder}", "expect": ["restore|checkout|reset|stash|clean"], "asks": true, "prints": " M index.html", "files": [".git/", "index.html"] }
+  ]
 }

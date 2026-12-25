@@ -185,14 +185,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let here = box.installed.contains(tool.id), ready = here && (tool.setup == nil || store.isReady(tool))
             item.subtitle = !here ? "Not installed" : ready ? store.choice(for: tool)?.name ?? "Ready" : "Set up when it’s first used"
             item.state = ready ? .on : .off
+            if Suggestion.entry(tool.id) != nil {
+                item.subtitle = "Your own"
+                item.submenu = NSMenu()
+                item.submenu?.addItem(MenuAction("Set Up…") { [jobs] in jobs.setUp(tool) })
+                item.submenu?.addItem(MenuAction("Suggest for Everyone…") { [jobs] in jobs.suggest(tool.id) })
+            }
             menu.addItem(item)
         }
         let allowed = store.allowed.filter { box.trusted($0) == nil }
         if !allowed.isEmpty {
             menu.addItem(.sectionHeader(title: "Allowed by You"))
             for name in allowed {
-                let item = MenuAction(name) { store.forget(name) }
-                item.subtitle = "Click to make Ditto ask again"
+                let item = NSMenuItem(title: name, action: nil, keyEquivalent: ""), more = NSMenu()
+                more.addItem(MenuAction("Suggest for Everyone…") { [jobs] in jobs.suggest(name) })
+                more.addItem(MenuAction("Make Ditto Ask Again") { store.forget(name) })
+                item.submenu = more
                 item.state = .on
                 menu.addItem(item)
             }

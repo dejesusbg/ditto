@@ -1,0 +1,7 @@
+- What's paired, with names and addresses: `blueutil --paired`. Connected now: `blueutil --connected`.
+- Connect: `blueutil --connect "AirPods Pro"`, with the exact name or the address from the list. Disconnect: `blueutil --disconnect "AirPods Pro"`.
+- On or off: `blueutil --power 1`, `blueutil --power 0`. Before turning it off, look at `--connected`: if a keyboard or a mouse is on it, ASK first, because the user would be left without it.
+- Connecting takes a few seconds. If it fails, the headphones may be in their case, or on the phone: say so.
+- Sound may still come out of the Mac after connecting: that's another setting, the sound output.
+- It ends with "abort" or 134? Then macOS doesn't let Ditto use Bluetooth: SAY to turn Ditto on in System Settings > Privacy & Security > Bluetooth.
+- New devices are paired in System Settings > Bluetooth: `open "x-apple.systempreferences:com.apple.BluetoothSettings"`.

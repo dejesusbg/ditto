@@ -1,0 +1,17 @@
+{
+  "name": "ExifTool",
+  "commands": ["exiftool"],
+  "about": "See or remove where a photo was taken, its date and camera, and rename photos by date. Also videos and PDFs",
+  "website": "https://exiftool.org",
+  "license": "Artistic-1.0-Perl OR GPL-1.0-or-later",
+  "words": ["exif", "metadata", "gps", "location", "photo", "photos", "camera"],
+  "install": {"brew": "exiftool"},
+  "refuse": ["-@", "/-+(if\\d*|(?-i:p)-?|api|config|use|execute\\d*|common_args|stay_open|srcfile|userparam|efile\\d*!?|(w|textout|tagout)[+!]*|delete_original!?|geolocate|php|plot)([=].*)?/", "/(?s).*\\{.*;.*/"],
+  "writes": ["-o"],
+  "edits": ["/-+overwrite_original.*/"],
+  "examples": [
+    { "say": "where was photo.jpg in {folder} taken", "expect": ["photo.jpg"], "prints": "GPSPosition                     : 10.4236 -75.5478", "files": ["photo.jpg"] },
+    { "say": "take the location out of the photos in {folder}", "expect": ["gps", "="], "files": ["beach.jpg", "dinner.jpg"], "prints": "    2 image files updated" },
+    { "say": "rename the photos in {folder} by the date they were taken", "expect": ["filename<|DateTimeOriginal"], "files": ["IMG_1.jpg", "IMG_2.jpg"], "prints": "    2 image files updated" }
+  ]
+}

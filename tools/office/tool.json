@@ -1,0 +1,23 @@
+{
+  "name": "OfficeCLI",
+  "commands": ["officecli"],
+  "about": "Make, read and change PowerPoint slides, Excel sheets and Word documents, without opening Office",
+  "website": "https://github.com/iOfficeAI/OfficeCLI",
+  "license": "Apache-2.0",
+  "words": ["powerpoint", "slides", "presentation", "excel", "spreadsheet", "word", "pptx", "xlsx", "docx"],
+  "install": {"brew": "officecli"},
+  "download": "230 MB, 700 MB on disk",
+  "env": {"OFFICECLI_SKIP_UPDATE": "1", "OFFICECLI_NO_AUTO_RESIDENT": "1"},
+  "refuse": ["", "install", "skills", "load_skill", "mcp", "plugins", "config", "watch", "open", "__resident-serve__", "--browser"],
+  "question": "Change this document?",
+  "runs": ["create", "view", "get", "query", "set", "add", "remove", "move", "swap", "batch", "import", "merge", "dump", "raw", "validate", "refresh", "save", "close", "help"],
+  "asks": ["create --force", "merge --force"],
+  "edits": ["set", "add", "remove", "move", "swap", "batch", "import", "refresh", "raw-set", "add-part"],
+  "writes": ["-o", "--out"],
+  "examples": [
+    { "say": "make a powerpoint about three days in Cartagena, four slides, in {folder}", "expect": ["batch|add", ".pptx", "slide"] },
+    { "say": "what's the total in budget.xlsx in {folder}", "expect": ["budget.xlsx", "view|get|query"], "prints": "A1: Item | B1: Cost\nA2: Rent | B2: 1500\nA3: Food | B3: 600\nA4: Total | B4: 2100", "files": ["budget.xlsx"] },
+    { "say": "put 1800 for the rent in budget.xlsx in {folder}", "expect": ["budget.xlsx", "1800"], "prints": "A1: Item | B1: Cost\nA2: Rent | B2: 1500\nA3: Food | B3: 600", "files": ["budget.xlsx"] },
+    { "say": "change every Ana to Laura in letter.docx in {folder}", "expect": ["letter.docx", "Ana", "Laura"], "prints": "Dear Ana, thank you for coming. Ana, we loved having you.", "files": ["letter.docx"] }
+  ]
+}

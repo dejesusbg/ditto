@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0
+
+- **Five new tools.** "Make a presentation about our trip." "Put 1,800 for the rent in budget.xlsx." "Connect my headphones." "Play the sound
+  through the monitor." "A QR code for the Wi-Fi." "Take the location out of these photos." The first time you need one, Ditto offers to install it.
+- **Teach Ditto a tool in a minute**: `ditto-cli tools new <name>` writes the first draft from the tool's own help, and `tools test` tries it
+  without touching anything. "Suggest for Everyone…" in the Tools menu sends it our way.
+- **When a tool changes your file, the original goes to the Trash first**, so "undo that" works for spreadsheets and photos too.
+- **It no longer asks when git only reads a setting.**
+
 ## 0.4.0
 
 - **It uses the web page you have open**, in Chrome or Safari, while you do something else. "Sum up this article." "Which one is the

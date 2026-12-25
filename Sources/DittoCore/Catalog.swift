@@ -44,6 +44,37 @@ public struct Trusted: Codable, Sendable, Equatable, Identifiable {
         public var date: String?
     }
 
+    /// Something people would say that needs this tool, which also tests the entry: `ditto-cli tools test`.
+    public struct Example: Codable, Sendable, Equatable {
+        /// `{folder}` is the test's own folder.
+        public var say: String
+        /// What has to be in the command: every one of these. "a|b" takes either.
+        public var expect: [String]
+        /// Ditto asks before that command runs.
+        public var asks: Bool?
+        /// What the tool prints. In the test a stand-in takes its place, and nothing real happens.
+        public var prints: String?
+        /// Made-up files in `{folder}`. A name that ends in / is a folder.
+        public var files: [String]?
+        /// The app that's in front.
+        public var front: String?
+
+        public init(say: String, expect: [String], asks: Bool? = nil, prints: String? = nil, files: [String]? = nil, front: String? = nil) {
+            (self.say, self.expect, self.asks, self.prints, self.files, self.front) = (say, expect, asks, prints, files, front)
+        }
+
+        private func isMet(by command: String) -> Bool {
+            expect.allSatisfy { $0.split(separator: "|").contains { command.localizedCaseInsensitiveContains($0) } }
+        }
+
+        /// What's wrong, or nil. `calls`: how the tool was run. `asked`: the commands Ditto asked about.
+        public func problem(calls: [String], asked: [String]) -> String? {
+            let ran = calls.contains(where: isMet), did = asked.contains(where: isMet)
+            if asks == true { return did ? nil : ran ? "it ran without asking" : "it never got to that command" }
+            return ran ? nil : did ? "it asked first" : "it never got to that command"
+        }
+    }
+
     /// The folder's name, which is also what the model calls it.
     public var id = ""
     public var name: String
@@ -74,9 +105,17 @@ public struct Trusted: Codable, Sendable, Equatable, Identifiable {
     public var writes: [String]?
     /// Private folders it needs, which stay closed to every other command: "~/.ssh".
     public var opens: [String]?
+    /// What changes a file in place: subcommands that name it right after, or a pattern for an option. The original goes to the Trash first,
+    /// so it's never lost and "undo that" works.
+    public var edits: [String]?
+    /// Its own settings for when Ditto runs it, like not updating itself.
+    public var env: [String: String]?
+    /// How much it downloads, when that's a lot: "230 MB".
+    public var download: String?
+    public var examples: [Example]?
     public var notes = ""
 
-    private enum CodingKeys: String, CodingKey { case name, commands, about, website, license, words, install, unofficial, setup, refuse, runs, asks, question, values, writes, opens }
+    private enum CodingKeys: String, CodingKey { case name, commands, about, website, license, words, install, unofficial, setup, refuse, runs, asks, question, values, writes, opens, edits, env, download, examples }
 
     public func refuses(_ arguments: [String]) -> Bool {
         // `--port 9222 connect`: a flag may or may not take the word after it, so it's read both ways.
@@ -86,10 +125,17 @@ public struct Trusted: Codable, Sendable, Equatable, Identifiable {
         return (refuse ?? []).contains { rule in
             if rule.isEmpty { return arguments.isEmpty }
             if rule.hasPrefix("*") { return arguments.contains { $0.contains(rule.dropFirst()) } }
+            if let pattern = Self.pattern(rule) { return arguments.contains { $0.wholeMatch(of: pattern) != nil } }
             if rule.hasPrefix("-") { return arguments.contains { $0 == rule || $0.hasPrefix(rule + "=") } }
             let words = rule.split(separator: " ").map(String.init)
             return readings.contains { $0.starts(with: words) }
         }
+    }
+
+    /// "/-+if[0-9]*/" is a pattern for a whole argument, in capitals or not. For programs that know the same option by several names.
+    static func pattern(_ rule: String) -> Regex<AnyRegexOutput>? {
+        guard rule.count > 2, rule.hasPrefix("/"), rule.hasSuffix("/") else { return nil }
+        return try? Regex(String(rule.dropFirst().dropLast())).ignoresCase()
     }
 
     /// Whether the user is asked before this runs.
@@ -109,7 +155,21 @@ public struct Trusted: Codable, Sendable, Equatable, Identifiable {
             return (arguments.first?.hasPrefix("-") == true ? readings : [words]).contains { $0.starts(with: subcommand) } && parts.filter { $0.hasPrefix("-") }.allSatisfy(has)
         }
         guard let runs else { return excepted }
-        return excepted || !runs.contains { words.starts(with: $0.split(separator: " ").map(String.init)) }
+        return excepted || !runs.contains { rule in
+            let parts = rule.split(separator: " ").map(String.init)
+            return words.starts(with: parts.filter { !$0.hasPrefix("-") }) && parts.filter { $0.hasPrefix("-") }.allSatisfy(arguments.contains)
+        }
+    }
+
+    /// The files this would change in place, as they're written.
+    func edited(_ arguments: [String]) -> [String] {
+        // A pattern is about an option, and then it's every file. The ones that aren't there are values of other options.
+        if (edits ?? []).contains(where: { rule in Self.pattern(rule).map { p in arguments.contains { $0.wholeMatch(of: p) != nil } } ?? false }) {
+            return arguments.filter { !$0.hasPrefix("-") }
+        }
+        let rest = arguments.drop { $0.hasPrefix("-") }
+        guard let verb = rest.first, edits?.contains(verb) == true else { return [] }
+        return Array(rest.dropFirst().filter { !$0.hasPrefix("-") }.prefix(1))
     }
 
     /// The files this would write.
@@ -169,6 +229,22 @@ public enum Catalog {
             .filter { FileManager.default.fileExists(atPath: $0.appending(path: "tool.json").path) }
     }
 
+    /// What an entry needs on top of that to be on everybody's list.
+    public static func check(_ folder: URL) throws -> Trusted {
+        let tool = try read(folder), examples = tool.examples ?? []
+        guard (2...6).contains(examples.count) else { throw Problem("\(tool.id): tool.json needs 2 to 6 \"examples\", things people would say that need this tool") }
+        // A rule that can't match anything keeps nobody safe.
+        for rule in (tool.refuse ?? []) + (tool.asks ?? []) + (tool.runs ?? []) where !rule.hasPrefix("*") && Trusted.pattern(rule) == nil {
+            guard rule.split(separator: " ").count <= 4, rule.wholeMatch(of: /[A-Za-z0-9 :_.@\/+=-]*/) != nil, !rule.hasSuffix(".") else { throw Problem("\(tool.id): “\(rule)” isn't a subcommand or a flag, like \"auth login\" or \"--exec\"") }
+        }
+        for e in examples {
+            guard (6...200).contains(e.say.count) else { throw Problem("\(tool.id): “\(e.say)” has to be 6 to 200 characters, the way people say it") }
+            guard !e.expect.isEmpty, e.expect.allSatisfy({ !$0.trimmingCharacters(in: .whitespaces).isEmpty }) else { throw Problem("\(tool.id): “\(e.say)” needs \"expect\", what has to be in the command") }
+            guard (e.files ?? []).allSatisfy({ !$0.dropLast().contains("/") && !["", ".", "..", "/", "./"].contains($0) && !$0.hasPrefix("..") }) else { throw Problem("\(tool.id): “\(e.say)”: files are plain names, and a folder's ends in /") }
+        }
+        return tool
+    }
+
     /// Reads one entry, and says exactly what's wrong with it if it can't be trusted to work.
     public static func read(_ folder: URL) throws -> Trusted {
         let id = folder.lastPathComponent
@@ -177,7 +253,7 @@ public enum Catalog {
         let data = try Data(contentsOf: folder.appending(path: "tool.json"))
         // A misspelled key would otherwise be ignored, and a "refuse" that's ignored is dangerous.
         if let raw = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            let known: Set = ["name", "commands", "about", "website", "license", "words", "install", "unofficial", "setup", "refuse", "runs", "asks", "question", "values", "writes", "opens"]
+            let known: Set = ["name", "commands", "about", "website", "license", "words", "install", "unofficial", "setup", "refuse", "runs", "asks", "question", "values", "writes", "opens", "edits", "env", "download", "examples"]
             let unknown = raw.keys.filter { !known.contains($0) }.sorted()
             try check(unknown.isEmpty, "tool.json has keys Ditto doesn't know: \(unknown.joined(separator: ", "))")
         }
@@ -189,6 +265,8 @@ public enum Catalog {
         tool.notes = (try? String(contentsOf: folder.appending(path: "notes.md"), encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 
         try check(!tool.name.isEmpty && !tool.license.isEmpty, "name and license can't be empty")
+        try check(((tool.refuse ?? []) + (tool.edits ?? [])).allSatisfy { !$0.hasPrefix("/") || Trusted.pattern($0) != nil }, "a pattern in \"refuse\" or \"edits\" can't be read")
+        try check((tool.download ?? "1 MB").wholeMatch(of: /[0-9.]+ [MG]B(, [0-9.]+ [MG]B on disk)?/) != nil, "download is a size, like \"230 MB\" or \"230 MB, 700 MB on disk\"")
         try check((10...110).contains(tool.about.count), "about takes 10 to 110 characters")
         try check(tool.website.hasPrefix("https://") && URL(string: tool.website) != nil, "website has to be an https address")
         try check(!tool.commands.isEmpty && tool.commands.allSatisfy { $0.wholeMatch(of: /[A-Za-z0-9._-]+/) != nil }, "commands are the names typed in a terminal")
@@ -207,6 +285,9 @@ public enum Catalog {
         try check((tool.question?.count ?? 0) <= 36 && tool.question?.hasSuffix("?") != false, "question takes at most 36 characters and ends with a question mark")
         try check((tool.opens ?? []).allSatisfy { $0.hasPrefix("~/.") || $0.hasPrefix("~/Library/") }, "opens takes folders in the user's home, like ~/.ssh")
         try check((tool.values ?? []).allSatisfy { $0.hasPrefix("-") }, "values are flags")
+        // Its own only: `PATH` or `DYLD_…` would change what runs.
+        let own = tool.commands.map { $0.uppercased().filter { $0.isLetter || $0.isNumber } + "_" }
+        try check((tool.env ?? [:]).allSatisfy { name, value in own.contains(where: name.hasPrefix) && name.wholeMatch(of: /[A-Z0-9_]+/) != nil && !value.contains("\n") }, "env takes the tool's own settings, which start with its name, like \(own[0])…")
 
         guard let setup = tool.setup else { return tool }
         try check((setup.choices == nil) != (setup.steps == nil), "setup takes either choices or steps")

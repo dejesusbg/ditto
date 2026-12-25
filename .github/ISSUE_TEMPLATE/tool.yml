@@ -14,6 +14,12 @@ body:
       label: What would you say to Ditto with it?
       placeholder: '"Add this page to my reading list"'
     validations: { required: true }
+  - type: textarea
+    id: entry
+    attributes:
+      label: The entry
+      description: "If you wrote one: `ditto-cli tools suggest <name>` fills this in"
+    validations: { required: false }
   - type: markdown
     attributes:
       value: "You can also [add it yourself](https://github.com/dejesusbg/ditto/blob/main/CONTRIBUTING.md): two small files, no Swift."
