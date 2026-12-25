@@ -19,7 +19,10 @@ public struct Page: Sendable {
         /// Chrome's tabs have a number of their own. Safari's only have a place.
         var tab: String
         var address: String
+        /// Only known for the one in front when the user spoke.
+        var title = ""
         var host: String { Page.host(of: address) }
+        public static func == (a: Tab, b: Tab) -> Bool { (a.browser, a.window, a.tab, a.address) == (b.browser, b.window, b.tab, b.address) }
     }
 
     /// What the model can ask for.
@@ -170,9 +173,9 @@ public struct Page: Sendable {
     /// Which tab is in front, and nothing about what's in it.
     func front(in browser: Browser) async -> Tab? {
         let tab = browser == .chrome ? "id of active tab" : "index of current tab"
-        guard let out = try? await tell(browser, "tell application \"\(browser.name)\" to return (id of front window as text) & linefeed & (\(tab) of front window as text)", []) else { return nil }
+        guard let out = try? await tell(browser, "tell application \"\(browser.name)\" to return (id of front window as text) & linefeed & (\(tab) of front window as text) & linefeed & (\(browser == .chrome ? "title of active tab" : "name of current tab") of front window)", []) else { return nil }
         let parts = out.split(separator: "\n").map(String.init)
-        return parts.count == 2 ? Tab(browser: browser, window: parts[0], tab: parts[1], address: "") : nil
+        return parts.count >= 2 ? Tab(browser: browser, window: parts[0], tab: parts[1], address: "", title: parts.dropFirst(2).joined(separator: " ")) : nil
     }
 
     /// Whether the browser takes JavaScript from Ditto. For the setup card, which waits for it.
@@ -412,11 +415,15 @@ public final class Visit: @unchecked Sendable {
     func saw(_ source: Source) { lock.withLock { _site = source } }
     /// Whether this is one of the first few small things that go on a page without having been said.
     func isAnotherSmallOne() -> Bool { lock.withLock { _small += 1; return _small <= 4 } }
-    /// The user asked for something that goes on and on, like a game.
-    var goesOn: Bool { Prompt.keepsGoing(said) || tab != nil && Prompt.plays(said) }
+    private var _goesOn = false
+    /// What the user wants is only over once something is reached, like a game. The model says so (see `Reply.Mark`).
+    var goesOn: Bool { get { lock.withLock { _goesOn } } set { lock.withLock { _goesOn = newValue } } }
     private var _spelled = 0
     /// How many letters the presses in a row have spelled so far. -1 = something else was pressed too.
     var spelled: Int { get { lock.withLock { _spelled } } set { lock.withLock { _spelled = newValue } } }
+    private var _typed = ""
+    /// What the letters pressed since the last other button say. The next one may send it.
+    var typed: String { get { lock.withLock { _typed } } set { lock.withLock { _typed = String(newValue.suffix(200)) } } }
     private var _givesLetter: Bool?
     /// A word game where the first letter is already there. nil = no word was spelled yet.
     var givesLetter: Bool? { get { lock.withLock { _givesLetter } } set { lock.withLock { _givesLetter = newValue } } }

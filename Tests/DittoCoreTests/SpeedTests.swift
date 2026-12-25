@@ -125,8 +125,20 @@ import Testing
     @Test func thatIsSomethingElseEveryTime() {
         for (r, c) in [("Open that PDF", "open ~/a.pdf"), ("how big is it", "du -sh ~/a.pdf"), ("Ábrelo", "open ~/a.pdf"), ("play this again", "osascript -e 'play track \"x\"'")] { #expect(Recipes.points(r, c)) }
         for (r, c) in [("skip this song", "osascript -e 'next track'"), ("open my last PDF", "open ~/a.pdf")] { #expect(!Recipes.points(r, c)) }
-        for r in ["No, the other one", "that’s not it", "I said thirty"] { #expect(Recipes.corrects(r)) }
-        #expect(!Recipes.corrects("note that I need milk"))
+    }
+
+    /// "Hmm, I was after the picture": the model says that this puts the last one right, and then that one isn't what the next starts from.
+    @Test func whatWasWrongIsForgotten() async {
+        let r = recipes(), talk = Conversation()
+        func run(_ request: String, _ reply: String) async {
+            _ = await Runner(box: Toolbox(tools: [], apps: []), shell: Shell(path: "/usr/bin:/bin"), recipes: r, setups: SetupStore(file: r.file.appendingPathExtension("s")), talk: talk).run(request, session: FakeSession([reply]), ask: { _, _ in .no })
+        }
+        await run("open the big one", "LAST: Opened\ntrue notes")
+        await run("and close it", "LAST: Closed\ntrue close")
+        #expect(r.all().map(\.request) == ["open the big one"])
+        await run("open the small one", "LAST: Opened (new)\ntrue cat")
+        await run("hmm I was after the picture", "LAST: Opened (fix)\ntrue sea")
+        #expect(r.all().map(\.request) == ["open the big one"])
     }
 
     @Test func aDateIsNoUseTomorrow() {
@@ -165,7 +177,7 @@ import Testing
         }
         #expect(await ask("which shell have I got", [reply]).turns == 0)
         // "No, not that one": what came before goes to the model again.
-        _ = await ask("no, the other one", ["LAST: Bash\nbasename /bin/bash"])
+        _ = await ask("no, the other one", ["LAST: Bash (fix)\nbasename /bin/bash"])
         #expect(await ask("which shell have I got", [reply]).turns == 1)
     }
 
@@ -179,9 +191,9 @@ import Testing
         setups.allow("osascript")
         let r = Runner(box: Toolbox(tools: [], apps: []), shell: Shell(path: bin.path + ":/usr/bin:/bin", timeout: 10), recipes: recipes(), setups: setups)
         for _ in 0..<3 {
-            let s = FakeSession(["ASK: Set the volume to 30? (new)\nosascript -e 'set volume output volume 30'"])
+            let s = FakeSession(["ASK: Set the volume to 30? (new)\nosascript -e 'set volume output volume 30'", "SAY: Done"])
             #expect(await r.run("make it 30 loud", session: s, ask: { q, _ in await asked.add(q); return .yes }) == .done("Done"))
-            #expect(s.heard.count == 1)
+            #expect(s.heard.count == 2)
         }
         #expect(await asked.all.count == 3)
     }

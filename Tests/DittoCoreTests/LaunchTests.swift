@@ -50,8 +50,8 @@ import Testing
 
 @Suite struct AnswerTests {
     @Test func lookingIsntDoing() {
-        for command in ["find ~/a -iname '*.pdf' | wc -l", "awk -F, '{s+=$3} END {print s}' a.csv", "cat a.txt 2>/dev/null", "ls -t ~/Downloads | head -1", "textutil -convert txt -stdout a.docx | wc -w"] { #expect(Guard().onlyLooks(command), "\(command)") }
-        for command in ["mv -n a b", "echo hi > a.txt", "sed -i '' s/a/b/ x", "find . -name x -delete", "osascript -e 'set volume 3'", "find . -exec mv {} b \\;"] { #expect(!Guard().onlyLooks(command), "\(command)") }
+        for command in ["find ~/a -iname '*.pdf' | wc -l", "ditto-cli learned", "awk -F, '{s+=$3} END {print s}' a.csv", "cat a.txt 2>/dev/null", "ls -t ~/Downloads | head -1", "textutil -convert txt -stdout a.docx | wc -w"] { #expect(Guard().onlyLooks(command), "\(command)") }
+        for command in ["mv -n a b", "echo hi > a.txt", "ditto-cli learned remove all", "ditto-cli forget", "sed -i '' s/a/b/ x", "find . -name x -delete", "osascript -e 'set volume 3'", "find . -exec mv {} b \\;"] { #expect(!Guard().onlyLooks(command), "\(command)") }
     }
 
     @Test func bareAppleScriptGoesBack() {

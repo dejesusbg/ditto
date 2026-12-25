@@ -62,6 +62,12 @@ public enum Prompt {
           There's no way to do it with commands. If only a tool that isn't in these lists could do it, say \
         there's no trusted tool for it yet.
 
+        Two marks go at the very end of the header of your first answer, when they're true, whatever words or language they used:
+        (parts): they asked for more than one thing to be done ("text mom and remind me to call"): "ASK: Text mom? | … (parts)".
+        (long): what they want is only over once something is reached, however many steps that \
+        takes: a game they want you to play, a score to get past, "until they're all sorted". Then you get as many steps as you need, and nothing cuts you \
+        short: "RUN: Reading the page (long)".
+
         How to choose:
         - First a tool from the list below, if one fits. Then what macOS has (`sips` converts and resizes pictures, `textutil` reads and makes Word documents). Then AppleScript (osascript). \
         Then a URL scheme or a web address with open.
@@ -123,7 +129,7 @@ public enum Prompt {
         shows them all. `ditto-cli effort <low|medium|high>` changes only how hard it thinks.
         - `ditto-cli language <like en-GB or es-CO>`: the language the user speaks to Ditto.
         - `ditto-cli hearing <apple|whisper>`: who writes down what they say. `ditto-cli names add "<name>"`: a name to hear right from now on.
-        - `ditto-cli learned`: the requests you've learned to do. `ditto-cli learned remove "<one of those>"`: forget how you did it, \
+        - `ditto-cli learned`: the requests you've learned to do, and the only place that says so ("what have you learned?"). `ditto-cli learned remove "<one of those>"`: forget how you did it, \
         and work it out anew next time. `ditto-cli learned remove all`: all of them.
         - `ditto-cli update`: get a new version of Ditto. `ditto-cli version`: which one this is.
         - `ditto-cli key <\(TalkKey.allCases.map(\.rawValue).joined(separator: "|"))>`: the key they hold to talk.
@@ -164,7 +170,7 @@ public enum Prompt {
         parts += ["The user \(earlier == nil ? "said" : "now says"): \(text)", "Now: \(now.formatted(date: .complete, time: .shortened))."]
         if !working.isEmpty { parts.append(Self.working(working)) }
         if earlier != nil, !isKnown {
-            parts.append("If a stranger would fully understand this request without what came before, end your header line with \(Reply.mark). If not, leave that out.")
+            parts.append("If a stranger would fully understand this request without what came before, end your header line with \(Reply.Mark.new.rawValue). If they're telling you that what you did last was wrong, or not what they meant, end it with \(Reply.Mark.fix.rawValue). Otherwise leave both out.")
         }
         if let frontApp { parts.append("App in front: \(frontApp)." + (canLook ? " If this is about something in its window that no command can read, LOOK with the word `window` shows it to you." : "")) }
         if let here { parts.append(here) }
@@ -177,24 +183,15 @@ public enum Prompt {
         return parts.joined(separator: "\n\n")
     }
 
-    /// "Play Bubble Party" on that page: a game goes on by itself, round after round. Not a song or a video.
-    static func plays(_ request: String) -> Bool {
-        Guard.matches(#"\b(play|playing|juega|juegue|jugar|jugá|juguemos|joue[rz]?|gioca(re)?|joga(r)?|spiele?n?)\b"#, request)
-            && !Guard.matches(#"\bhow (to|do (I|you|we)) play\b|\bc[oó]mo se juega\b|\b(songs?|music|tracks?|albums?|playlists?|podcasts?|videos?|trailers?|episodes?|movies?|clips?|canci[oó]n(es)?|m[uú]sica|[aá]lbum|v[ií]deos?)\b"#, request)
-    }
-
-    /// Whether a word of the request is in what a page is called.
-    static func names(_ heading: String, in request: String) -> Bool {
-        func words(_ text: String) -> Set<String> {
-            Set(text.folding(options: [.diacriticInsensitive, .caseInsensitive, .widthInsensitive], locale: nil).split { !$0.isLetter && !$0.isNumber }.map { $0.lowercased() }.filter { $0.count > 3 })
-                .subtracting(["play", "playing", "game", "games", "with", "this", "that", "until", "some", "from", "your", "please", "best", "online", "free", "music", "video", "chrome", "google", "www", "juega", "juego", "para", "hasta", "music"])
+    /// "Play bubble party", and the page they have open is called "Bubble Party · a word game": then it's about that page.
+    /// Names can be misheard ("bubbly"), so the first letters will do for the longer ones.
+    static func names(_ title: String, in request: String) -> Bool {
+        func words(_ text: some StringProtocol) -> [String] {
+            text.folding(options: [.diacriticInsensitive, .caseInsensitive, .widthInsensitive], locale: nil).split { !$0.isLetter && !$0.isNumber }.map { $0.lowercased() }.filter { $0.count > 2 }
         }
-        let theirs = words(request)
-        return words(heading).contains { name in theirs.contains(name) || name.count > 5 && theirs.contains { $0.count > 5 && $0.prefix(5) == name.prefix(5) } }
+        let theirs = words(request), name = words(title.split(separator: /\s[·|\-–—•:]\s|:\s/).first ?? "")
+        return name.contains { $0.count > 3 } && name.allSatisfy { word in theirs.contains { $0 == word || word.count > 5 && $0.count > 5 && $0.prefix(5) == word.prefix(5) } }
     }
-
-    /// "Text mom and remind me to call her" may be two things.
-    static func hasParts(_ request: String) -> Bool { Guard.matches(#"\b(and|then|also|y|e|luego|después|también)\b"#, request) }
 
     /// "Rename these": it's about what the user is looking at.
     static func points(_ request: String) -> Bool {
@@ -205,8 +202,6 @@ public enum Prompt {
     static func pointsAtPage(_ request: String) -> Bool {
         // "This Mac" isn't, and then the page stays out of it.
         points(request.replacing(/(?i)\b(this|these|my|est[ea]s?|mis?) (mac|macbook|computer|laptop|machine|folder|files?|screen|song|album|week|month|morning|afternoon|evening|computadora?|ordenador|port[aá]til|carpeta|archivos?|pantalla|canci[oó]n|semana|mes|mañana|tarde|noche)\b/, with: "")) || Guard.matches(#"\b(page|site|website|web|article|form|table|tab|link|button|field|cart|reviews?|comments?|post|recipe|página|sitio|artículo|formulario|tabla|pestaña|enlace|botón|campo|carrito|reseñas?|comentarios?|receta)\b"#, request)
-            // "Keep playing until you have 4,000 points", and not "when is the game?".
-            || keepsGoing(request) && Guard.matches(#"\b(game|rounds?|puzzles?|levels?|points|juego|partida|rondas?|nivel(es)?|puntos)\b"#, request)
     }
 
     /// "What does this say?" or "explain the error on my screen": it's about what the user sees in front of them. Ditto goes by
@@ -247,16 +242,7 @@ public enum Prompt {
         """
     }
 
-    /// "Keep playing until you have 4,000": it's over when that's reached, and not after a few steps.
-    static func keepsGoing(_ request: String) -> Bool {
-        // "How many days until Christmas" and "show me how to play this" are only questions.
-        !Guard.matches(#"^\W*(how (many|much|long|far)|cu[aá]nt[oa]s?)\b|\bhow (to|do (I|you|we)) play\b|\bc[oó]mo se juega\b"#, request) && Guard.matches(#"\b(keep|go|carry) (on|going)\b|\b(keep|continue|don['’]?t stop|never stop) (\w+ )?\w+ing\b|\b(don['’]?t|never) stop\b|\b(until|till|unlimited|non-?stop|forever|endless(ly)?|over and over|as (many|long) as|again and again)\b|^\W*(continue|more|again)\W*$"#
-            + #"|\bplay\b.*\b(game|rounds?|puzzle|levels?|this|it|here|again)\b|\bsolve (this|it|the)\b"#
-            + #"|\b(sigue|seguí|continúa|continua)\b|\b(hasta que|hasta (llegar|tener|alcanzar|conseguir)|sin parar|no pares|ilimitad\w+|una y otra vez|juega|jugá)\b"#
-            + #"|\b(jusqu['’](à|a|au)|sans (arrêt|t['’]arrêter)|continue[sz]? (à|de)|n['’]arrête pas|joue|até (que|chegar|ter)|sem parar|não pare|continue \w+ndo|jogue|bis (du|zu|es)|hör nicht auf|mach weiter|spiel(e)? weiter|finché|fino a|senza (sosta|fermarti)|non fermarti|continua a|gioca)\b"#, request)
-    }
-
-    /// Goes with the first message of one of those.
+    /// For a request that goes on until something is reached, once the model has said so.
     static let long = """
         This one goes on until what they said is reached, however many steps that takes, and nothing cuts you short. Do as much as you can in each step, like \
         `page fill 3 "word" && page press 9`. When a round or a game is over and it isn't reached, start the next one. Don't use LAST or ask them whether to go on.

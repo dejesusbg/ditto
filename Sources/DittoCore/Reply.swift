@@ -82,21 +82,38 @@ public enum Reply: Equatable, Sendable {
         return (words[..<bar.lowerBound].trimmingCharacters(in: .whitespaces), detail.isEmpty ? nil : detail)
     }
 
-    /// In a conversation, the model ends the header with this when the request makes sense on its own.
-    /// Only those are remembered as recipes: "do it again" is no use to the next one.
-    static let mark = "(new)"
+    /// What the model says about the request itself, at the end of its header. Ditto doesn't guess these from the user's words, because
+    /// there's always another way to say it, and another language.
+    enum Mark: String, CaseIterable {
+        /// In a conversation: it makes sense on its own. Only those are remembered as recipes: "do it again" is no use to the next one.
+        case new = "(new)"
+        /// It goes on until something is reached, like a game.
+        case long = "(long)"
+        /// They asked for more than one thing: models forget the rest once there's a yes, or say that all of it is done.
+        case parts = "(parts)"
+        /// What Ditto did last was wrong, so it's nothing to start from next time.
+        case fix = "(fix)"
+    }
 
-    static func isNew(_ text: String) -> Bool {
-        text.components(separatedBy: .newlines).contains { raw in
+    static func marks(_ text: String) -> Set<Mark> {
+        var found = Set<Mark>()
+        for raw in text.components(separatedBy: .newlines) {
             let line = raw.trimmingCharacters(in: CharacterSet(charactersIn: " *`"))
-            return ["RUN:", "LOOK:", "LAST:", "ASK:", "SAY:", "CANT:", "GET:"].contains(where: line.hasPrefix) && line.lowercased().hasSuffix(mark)
-        } || (text.contains("SAY:") && text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasSuffix(mark))
+            if ["RUN:", "LOOK:", "LAST:", "ASK:", "SAY:", "CANT:", "GET:"].contains(where: line.hasPrefix) { found.formUnion(split(line).marks) }
+        }
+        return text.contains("SAY:") ? found.union(split(text).marks) : found
     }
 
-    private static func unmarked(_ words: String) -> String {
-        let words = words.trimmingCharacters(in: .whitespacesAndNewlines)
-        return words.lowercased().hasSuffix(mark) ? words.dropLast(mark.count).trimmingCharacters(in: .whitespaces) : words
+    private static func split(_ words: String) -> (words: String, marks: Set<Mark>) {
+        var words = words.trimmingCharacters(in: .whitespacesAndNewlines), found = Set<Mark>()
+        while let mark = Mark.allCases.first(where: { words.lowercased().hasSuffix($0.rawValue) }) {
+            found.insert(mark)
+            words = words.dropLast(mark.rawValue.count).trimmingCharacters(in: .whitespaces)
+        }
+        return (words, found)
     }
+
+    private static func unmarked(_ words: String) -> String { split(words).words }
 
     public static func parse(_ text: String) -> Reply? {
         let lines = text.components(separatedBy: .newlines)

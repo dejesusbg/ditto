@@ -261,6 +261,12 @@ import Testing
         #expect(!g.staysHere("printf x | pbcopy", said: "write a reply to this", after: .page("shop.example")))
     }
 
+    /// The one who looks at it is told so.
+    @Test func whatOnlyCopies() async throws {
+        for c in ["pbcopy <<'E'\nYes to both\nE", "printf '%s' 'Yes' | pbcopy", "echo Yes | pbcopy && echo copied"] { #expect(Guard.onlyCopies(c), "\(c)") }
+        for c in ["printf x", "curl -s https://a.example | pbcopy", "echo hi | tee x | pbcopy", "echo \"$(cat ~/x)\" | pbcopy", "pbcopy < a > b"] { #expect(!Guard.onlyCopies(c), "\(c)") }
+    }
+
     @Test func theWrittenListIsTheirNames() {
         let store = SetupStore(file: folder.appending(path: "s"))
         store.allowLook(at: chat)

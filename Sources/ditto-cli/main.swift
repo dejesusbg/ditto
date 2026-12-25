@@ -71,7 +71,7 @@ if fresh {
     defer { session.close() }
     try await Task.sleep(for: .seconds(held))
     let started = Date()
-    let outcome = await runner.run(request, session: session, frontApp: front, window: window, onEvent: { event in
+    let outcome = await runner.run(request, session: session, frontApp: front, window: window, tab: runner.tab(front: front), onEvent: { event in
         switch event {
         case .status(let s): print("… \(s)")
         case .looking(let app): print("… Looking at \(app)")

@@ -608,6 +608,7 @@ public struct Guard: Sendable {
         return !Set(found.uses.map(\.program)).isSubset(of: Self.saying) && found.writes.allSatisfy { $0.file == "/dev/null" } && found.uses.allSatisfy { use in
             let changes = use.program == "sed" && use.arguments.contains { $0.hasPrefix("-i") } || use.program == "find" && use.arguments.contains("-delete")
             let prints = use.program == "textutil" && use.arguments.contains("-stdout") || use.program == "pdf-text"
+                || use.program == "ditto-cli" && [["learned"], ["status"], ["tools"], ["windows"], ["version"]].contains(use.arguments)
             return (Self.looking.contains(use.program) || use.program == "for" || prints) && !changes
         }
     }
@@ -630,6 +631,12 @@ public struct Guard: Sendable {
     static func onlyPrints(_ command: String) -> Bool {
         let found = Commands.read(command)
         return found.writes.isEmpty && Set(found.uses.map(\.program)).isSubset(of: saying)
+    }
+
+    /// Its text ends up on the clipboard and nowhere else.
+    static func onlyCopies(_ command: String) -> Bool {
+        let found = Commands.read(command), all = Set(found.uses.map(\.program))
+        return found.writes.isEmpty && all.contains("pbcopy") && all.isSubset(of: saying.union(["pbcopy"]))
     }
 
     private static let saying: Set = ["echo", "printf", "cd", "test", "[", "[[", "true", "for"]

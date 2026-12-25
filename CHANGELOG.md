@@ -5,6 +5,10 @@
 - **See what Ditto has learned, and take it back.** It keeps how it did things that worked, so they go quicker next time. Now they're in
   the menu under "What Ditto Has Learned", where a click forgets one. Or say it: "What have you learned?" "Forget how you open my PDFs."
 - **A "Bad" on the rating card makes it forget** how it did what you asked since the last card, so a mistake isn't repeated.
+- **Say it your way.** Ditto used to go by certain words to tell that you want two things, that the last one was wrong, or that a game goes on
+  until you reach a score. Now the AI that understood your request decides, so "that's not what I was after" works too, and so do other languages.
+- **After a yes it checks that nothing was forgotten.** "Text mom happy birthday, remind me to call her at six" does both.
+- **Fewer needless questions**: when it writes a reply for you to paste, and when it spells a word on a page letter by letter.
 
 ## 0.5.0
 

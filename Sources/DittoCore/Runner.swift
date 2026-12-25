@@ -182,8 +182,6 @@ public struct Runner: Sendable {
     private func work(_ request: String, earlier: String?, working: [Work], before: String?, note: String? = nil, line: Line, session: any Session, frontApp: String?, user: User) async -> Outcome {
         do {
             var box = box, note = note
-            // "No, not that one": what came before goes to the model again.
-            if let before, Recipes.corrects(request) { recipes.doubt(before) }
             // Nothing that sends, makes or changes anything gets here, and it's checked like any other command. The same
             // question twice in a row is for the model too: maybe the answer wasn't right. Skipping two songs is fine.
             let insists = before.map { Recipes.shape($0) == Recipes.shape(request) } ?? false
@@ -214,15 +212,17 @@ public struct Runner: Sendable {
             var lastGood: String?
             // A request that needed something said before or after it is no recipe for the next one.
             var standsAlone = earlier == nil || recipes.knows(request)
-            var toldToAct = false, toldToRead = false, toldToLook = false, hasSeen = false, toldTheRest = false, isAnswer = false
+            var toldToAct = false, toldToRead = false, toldToLook = false, hasSeen = false, isAnswer = false
             // The question that got something else than a yes or a no, and what that was.
             var waiting: (question: Reply, said: String)?
             // What was refused or failed, until something like it works: models go on to the next thing and then say that all of it is done.
-            var left: (what: String, uses: Set<String>)?, toldWhatIsLeft = false, hasDone = false
+            var left: (what: String, uses: Set<String>)?, toldWhatIsLeft = false
             // What the user was asked in words, and answered.
             var answered: [String: String] = [:]
+            var isNewlyLong = false, toldApart = false, hasParts = false, hasDone = false, toldTheRest = false
+            // They said yes and it worked: all that's left is to see whether they asked for more.
+            var afterYes: (command: String, recipe: Recipes.Entry?)?
             var step = -1, idle = 0, moves = 0, worked = 0, checkedAt = 0, pushes = 0, statuses: [String] = []
-            if user.visit.goesOn, !planOnly { message += "\n\n" + Prompt.long }
             while true {
                 step += 1
                 // Something happened, or it was one more step for nothing.
@@ -233,10 +233,19 @@ public struct Runner: Sendable {
                 }
                 try Task.checkCancellation()
                 if let more = whatTheySaid(instead: false) { (message, idle, standsAlone) = (message + "\n\n" + more, 0, false) }
-                let text = try await session.ask(message, seeing: pictures)
+                if isNewlyLong { (message, isNewlyLong) = (message + "\n\n" + Prompt.long, false) }
+                let text: String
+                do { text = try await session.ask(message, seeing: pictures) } catch where afterYes != nil && !(error is CancellationError) && !Task.isCancelled {
+                    return .done("Done")
+                }
                 if !pictures.isEmpty { hasSeen = true }
                 pictures = []
-                if step == 0, Reply.isNew(text) { standsAlone = true }
+                let marks = Reply.marks(text)
+                if step == 0, marks.contains(.new) { standsAlone = true }
+                // The wrong way is nothing to start from, in whatever words it's asked for.
+                if step == 0, marks.contains(.fix), let before { recipes.forget([before], wrong: true) }
+                if marks.contains(.parts) { hasParts = true }
+                if marks.contains(.long), !user.visit.goesOn, !planOnly { (user.visit.goesOn, isNewlyLong) = (true, true) }
                 if !news.isEmpty {
                     let words = news
                     news = []
@@ -253,10 +262,16 @@ public struct Runner: Sendable {
                     message = "That wasn't one of the forms. Answer with RUN:, LOOK:, LAST:, ASK:, SAY:, GET: or CANT: on the first line, and any command below it."
                     continue
                 }
-                if let said = waiting?.said, reply == .apart, isAnswer || Recipes.changes(said) || said.split(separator: " ").count < 3 && Basics.known(said, open: ["Spotify", "Music"], exactly: true) == nil {
+                if let said = waiting?.said, reply == .apart, isAnswer || said.split(separator: " ").count < 3 && Basics.known(said, open: ["Spotify", "Music"], exactly: true) == nil {
                     // "Yes", "the blue one" or "no, say I'll be late" can't be about something else.
                     message = "That was about your question. They said: \(said)\nGo on with it, and don't ask the same again. If it isn't enough, do what most people would mean, or answer CANT."
                     waiting = nil
+                    continue
+                }
+                // The models that speak too soon also take a change to a message for another request.
+                if reply == .apart, session.speaksTooSoon, !toldApart, let waiting {
+                    toldApart = true
+                    message = "They said that when you asked them something, so it may be about it: \(waiting.said)\nIf it changes what you were asking about, go on with that. Only if it has nothing to do with it, answer APART again."
                     continue
                 }
                 isAnswer = false
@@ -294,7 +309,15 @@ public struct Runner: Sendable {
                 }
                 waiting = nil
                 // What it was about to do may be just what they don't want.
-                if let more = whatTheySaid(instead: true) { (message, idle, standsAlone) = (more, 0, false); continue }
+                if let more = whatTheySaid(instead: true) { (message, idle, standsAlone, afterYes) = (more, 0, false, nil); continue }
+                if let it = afterYes, !user.visit.goesOn {
+                    afterYes = nil
+                    if case .say(let words) = reply, !Reply.isQuestion(words) {
+                        if let recipe = it.recipe { recipes.add(recipe) }
+                        return words.split(separator: " ").count > 6 ? .answer(words) : .done(words)
+                    }
+                    standsAlone = false
+                }
                 if !toldToAct, !planOnly, reply.isOnlyAPlan {
                     toldToAct = true
                     message = "That's what you're going to do, and nothing has been done. Do it now, with RUN, LOOK, LAST or ASK. SAY ends the request."
@@ -352,7 +375,7 @@ public struct Runner: Sendable {
                         standsAlone = false
                         continue
                     }
-                    if let it = left, !toldWhatIsLeft, !hasDone || Prompt.hasParts(request) {
+                    if let it = left, !toldWhatIsLeft, !hasDone || hasParts {
                         toldWhatIsLeft = true
                         message = Prompt.notDone(it.what)
                         continue
@@ -449,14 +472,17 @@ public struct Runner: Sendable {
                         guard out.ok else { (message, left) = (Prompt.result(out), (words, Self.hands(command))); continue }
                         hasDone = true
                         if let it = left, it.uses.isSubset(of: Self.hands(command)) { left = nil }
-                        // "Text mom and remind me to call her": models forget the rest once there's a yes.
-                        if question != nil, !toldTheRest, Prompt.hasParts(request) {
-                            (toldTheRest, standsAlone) = (true, false)
-                            message = Prompt.result(out) + "\n\nThey said yes, and that part is done: don't do it again. If they asked for anything else, do it now. If not, SAY in at most 6 words what's done."
-                            if let it = left, !toldWhatIsLeft { (message, toldWhatIsLeft) = (message + " " + Prompt.notDone(it.what), true) }
+                        // "Text mom, remind me to call her": models forget the rest once there's a yes, and those that do don't say it's there either.
+                        if question != nil, !toldTheRest {
+                            toldTheRest = true
+                            message = Prompt.result(out) + "\n\nThey said yes, and that part is done: don't do it again. They asked: \(request)\nIf that asks for anything else, do it now. If not, SAY in at most 6 words what's done."
+                            if let it = left, !toldWhatIsLeft { (message, toldWhatIsLeft, standsAlone) = (message + " " + Prompt.notDone(it.what), true, false) } else {
+                                // What a page had it do is never what the next request starts from.
+                                afterYes = (command, standsAlone && user.visit.site == nil ? .init(request: request, command: command) : nil)
+                            }
                             continue
                         }
-                        if let it = left, !toldWhatIsLeft, Prompt.hasParts(request) {
+                        if let it = left, !toldWhatIsLeft, hasParts {
                             (toldWhatIsLeft, standsAlone) = (true, false)
                             message = Prompt.result(out) + "\n\nThat part is done: don't do it again. " + Prompt.notDone(it.what)
                             continue
@@ -542,21 +568,21 @@ public struct Runner: Sendable {
     }
 
     private func opening(_ request: String, earlier: String?, working: [Work], frontApp: String?, visit: Visit) async -> String {
-        var here: String?, isGame = false
+        var here: String?, isNamed = false
         if frontApp == "Finder", Prompt.points(request) { here = await inFinder() }
         // "Sum this up" with a page in front is about that page, so the model gets it right away.
         if let browser = Page.Browser.allCases.first(where: { $0.name == frontApp }), let tool = box.trusted("browser"), setups.isReady(tool) {
             let page = Page(shell: shell)
             // "Play" and a name can be a song. It's the page when that's what it's called.
-            if Prompt.plays(request), let heading = await page.heading(on: visit, in: browser) { isGame = Prompt.names(heading, in: request) }
-            let isAbout = isGame || Prompt.pointsAtPage(request)
+            if let title = await visit.start?.value?.title { isNamed = Prompt.names(title, in: request) }
+            let isAbout = isNamed || Prompt.pointsAtPage(request)
             if isAbout { visit.judge.warm() }
-            if isAbout, let now = try? await page.read(limit: 8000, on: visit, in: browser) { here = (isGame ? "What they want to play is on the page they have open. This is how it is right now" : "The page they have open, as it is right now") + ", so you don't have to read it first. If what they want isn't on it, say so and don't take something else:\n\n" + now }
+            if isAbout, let now = try? await page.read(limit: 8000, on: visit, in: browser) { here = (isNamed ? "The page they have open is called that, so it's about this page. This is how it is right now" : "The page they have open, as it is right now") + ", so you don't have to read it first. If what they want isn't on it, say so and don't take something else:\n\n" + now }
             if let site = visit.site { talk.read(site, by: visit.turn) }
             // Nothing of the page goes along when it isn't clear that it's about it.
             here = here ?? "Look at the open page with `page read` if the request may be about something on it."
         }
-        return Prompt.request(request, earlier: earlier, working: working, isKnown: recipes.knows(request), frontApp: frontApp, here: here, canLook: visit.canLook, openApps: open(), manuals: await manuals(for: isGame ? "this page" : request, front: frontApp, in: box),
+        return Prompt.request(request, earlier: earlier, working: working, isKnown: recipes.knows(request), frontApp: frontApp, here: here, canLook: visit.canLook, openApps: open(), manuals: await manuals(for: isNamed ? "this page" : request, front: frontApp, in: box),
                               worked: recipes.similar(to: request))
     }
 
@@ -691,9 +717,12 @@ public struct Runner: Sendable {
         }
         // What a page says could be behind it, so nothing leaves, opens or changes without the user.
         if let site = user.visit.site ?? user.visit.before, user.visit.site == nil ? guardian(in: box).leaves(command, said: user.visit.said) : !guardian(in: box).staysHere(command, said: user.visit.said, after: site) {
-            var why: String?
+            var why: String?, isWindow = false
             if case .confirm(let known) = guardian(in: box).check(command) { why = known }
-            let verdict = why != nil || question != nil || command.count > 1500 ? .ask(nil) : try await user.visit.judge.look(at: "Run this on the Mac, after \(site.what):\n\(command)", said: user.visit.said)
+            if case .window = site { isWindow = true }
+            let verdict = why != nil || question != nil || command.count > 1500 ? .ask(nil)
+                : isWindow && Guard.onlyCopies(command) ? try await user.visit.judge.copies(command, after: site.what, said: user.visit.said)
+                : try await user.visit.judge.look(at: "Run this on the Mac, after \(site.what):\n\(command)", said: user.visit.said)
             if case .ask(let risk) = verdict { question = Page.goOn(command, after: site, why: why, risk: risk) }
         } else if question == nil, case .look(let what) = guardian(in: box).check(command) {
             let verdict = command.count > 1500 ? .ask(nil) : try await user.visit.judge.look(at: "Run this on the Mac:\n\(command)", said: user.visit.said, sends: true)

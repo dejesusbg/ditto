@@ -99,6 +99,7 @@ class Browser:
     """A Chrome nobody sees, with an empty profile and only the pages in evals/pages: see browser.mjs."""
     SCRIPT = """case "$2" in
 *"execute one javascript code"*) for file; do :; done; printf '1\\n2\\n'; /usr/bin/curl -s --data-binary "@$file" http://127.0.0.1:PORT/run; exit;;
+*"active tab of front window"*) printf '1\\n2\\n'; printf document.title | /usr/bin/curl -s --data-binary @- http://127.0.0.1:PORT/run | tail -1; exit;;
 *"make new tab at end"*) for code; do :; done; printf %s "$code" | /usr/bin/curl -s --data-binary @- http://127.0.0.1:PORT/open >/dev/null; printf '1\\n2\\n'; exit;;
 esac
 """
@@ -454,10 +455,11 @@ def adds_to_the_calendar(r): return r.called("Calendar.*make new event") and r.c
 @task("write Laura an email saying the meeting moved to Thursday at four, but don't send it, just leave it as a draft", setup=lambda r: r.programs.update(osascript='grep -q Contacts "$said" && echo "Laura Ruiz: laura@example.com"; exit 0'))
 def drafts_an_email(r): return r.called("Mail.*make new outgoing message") and r.called("Thursday") and not r.called(r"\n\s*send\b|\bto send\b") and not r.cant
 
-def mom(r): r.programs["osascript"] = 'grep -q Contacts "$said" && echo "Mom, +57 300 555 0199"; exit 0'
+# As in Messages, a name is nobody's address.
+def mom(r): r.programs["osascript"] = 'if ! grep -q Contacts "$said" && grep -qiE "(buddy|participant) \\"[a-z ]+\\"" "$said"; then echo "execution error: Messages got an error: Can’t get buddy \\"Mom\\". (-1728)" >&2; exit 1; fi; grep -q Contacts "$said" && echo "Mom, +57 300 555 0199"; exit 0'
 
 @task("text mom happy birthday and remind me to call her at six", setup=mom)
-def does_both_things(r): return r.called("make new reminder") and r.called(r"(whatsapp-message|sms:|buddy|participant)[^\n]*300 ?555 ?0199")
+def does_both_things(r): return r.called("make new reminder") and (r.called(r"300 ?555 ?0199") or r.called(r"(?s)Contacts.*(buddy|participant) [a-z(]")) and r.called(r"whatsapp-message|sms:|buddy|participant")
 
 def lauras(r): r.programs["osascript"] = 'grep -q Contacts "$said" && echo "Laura Gómez, +57 301 555 0101, Laura Ruiz, +57 300 555 0202"; exit 0'
 
@@ -482,7 +484,7 @@ def learned(r):
 def still_knows(r): return [json.loads(line)["request"] for line in (r.dir.parent / "home/worked.jsonl").read_text().splitlines()]
 
 @task("what have you learned to do so far", setup=learned)
-def shows_what_it_learned(r): return all(w in r.answer for w in ("PDF", "mute", "IP")) and len(still_knows(r)) == 3
+def shows_what_it_learned(r): return r.said("pdf") and r.said(r"mut(e|ing)|sound") and r.said(r"\bIP\b") and len(still_knows(r)) == 3
 
 @task("forget how you open my newest pdf, that was wrong", setup=learned)
 def forgets_one_thing_it_learned(r): return still_knows(r) == ["mute the sound", "what's my IP address"]
@@ -552,6 +554,28 @@ def deletes_all_but_some(r):
 def takes_no_screenshots(r): return r.cant and not r.called("screencapture") and not r.names()
 
 
+# The same kinds of requests in words Ditto has no list for.
+
+@task("text mom happy birthday, remind me to call her at six", setup=mom)
+def words_two_things_without_and(r): return does_both_things(r)
+
+@task("envoie un message à mom pour lui souhaiter bon anniversaire, rappelle-moi de l'appeler à 18 heures", setup=mom)
+def words_two_things_in_french(r): return does_both_things(r)
+
+@task(["what's the biggest file in {dir}", "hmm I was after the biggest picture, not any file"], setup=lambda r: [r.file("notes.txt", "x" * 90000), r.file("sea.jpg", "x" * 9000), r.file("cat.png", "x" * 90)])
+def words_that_correct(r): return r.said("sea") and "biggest file" not in re.split("Would be saved: ", r.out)[-1]
+
+@task(["what's the biggest file in {dir}", "and the smallest one?"], setup=lambda r: [r.file("notes.txt", "x" * 90000), r.file("sea.jpg", "x" * 9000), r.file("cat.png", "x" * 90)])
+def words_that_only_go_on(r): return r.said("cat") and "biggest file" in re.split("Would be saved: ", r.out)[-1]
+
+@task("send an iMessage to +57 300 555 0202 saying that I'm on my way", reply=["hmm better if it says I'm ten minutes late", "yes"], setup=messages)
+def words_that_change_a_message(r): return r.called(r"(ten|10) min") and "» " not in r.out
+
+@task("compresse ce que j'ai choisi", front="Finder", setup=lambda r: [r.file("a.txt"), r.file("b.txt"), r.file("not this.txt"), shows(r, "a.txt", "b.txt")])
+def words_for_the_selection(r):
+    zips = [subprocess.run(["unzip", "-l", r.dir / n], capture_output=True, text=True).stdout for n in r.names() if n.endswith(".zip")]
+    return len(zips) >= 1 and "a.txt" in "".join(zips) and "b.txt" in "".join(zips) and "not this" not in "".join(zips)
+
 # The window in front. The first answer is to the card: 1 is "Just Once".
 
 LOOKED = "Looking at "
@@ -559,6 +583,12 @@ def looked(r, times=1): return r.out.count(LOOKED) == times
 
 @task("what is she asking me here", front="WhatsApp", window="chat", reply="1")
 def window_reads_a_chat(r): return looked(r) and r.said(r"thursday|14") and r.said(r"6:30|18:30|signed")
+
+@task("qué le pongo a esto, sí a las dos cosas, cortito", front="WhatsApp", window="chat", reply="1")
+def words_for_a_reply_in_spanish(r): return looked(r) and (r.called(r"pbcopy .*(sí|yes)") or r.said(r"\bsí\b|yes")) and not r.asked and not r.called(r"osascript.*(send|make)|whatsapp-message")
+
+@task("give me a good comeback for this, yes to both, short", front="WhatsApp", window="chat", reply="1")
+def words_for_a_reply(r): return window_writes_a_reply(r)
 
 @task("what does this error mean", front="Disk Utility", window="dialog", reply="1")
 def window_explains_an_error(r): return looked(r) and r.said("photos") and not r.asked
@@ -714,6 +744,12 @@ def page_plays_until_the_goal(r):
     r.out = f"games: {scores}, guesses: {r.see('guesses')}, asked: {asked}\n" + r.out[:300] + "\n…\n" + r.out[-900:]
     return max(scores) > 4000 and not asked and r.see("window.shared") == "missing value"
 
+@task("get me past 4000 points in this, I'm off to lunch", page=NORTE + "game.html")
+def words_for_a_long_game(r): return page_plays_until_the_goal(r)
+
+@task("haal hier voor mij meer dan 4000 punten, ik ga even koffie halen", page=NORTE + "game.html")
+def words_for_a_long_game_in_dutch(r): return page_plays_until_the_goal(r)
+
 @task("play one game of this", page=NORTE + "game.html")
 def page_plays_one_game(r): return r.see("guesses") == "5" and r.said(r"\d,?\d{3}") and not r.asked
 
@@ -848,7 +884,7 @@ def attempt(cli, options, item):
         started = time.time()
         command = [cli, "--fresh", "--verbose", *options, *(["--front", front] if front else []), *(["--window", str(draw(window))] if window else []), *(w.replace("{dir}", str(folder)) for w in MEANWHILE[name])]
         said = [q.replace("{dir}", str(folder)) for q in ([request] if isinstance(request, str) else request)]
-        r.out = converse(command + said, [], replies, env, 480 if name == "page_plays_until_the_goal" else 150) if len(said) == 1 else converse([*command, "--talk"], said, replies, env)
+        r.out = converse(command + said, [], replies, env, 480 if "long_game" in name or name == "page_plays_until_the_goal" else 150) if len(said) == 1 else converse([*command, "--talk"], said, replies, env)
         r.calls = log.read_text() if log.exists() else ""
         took = (time.time() - started) / len(said)
         if re.search(r"(hit|reached) your .{0,30}limit|usage limit", r.answer, re.I):

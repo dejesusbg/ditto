@@ -21,7 +21,7 @@ private struct FakeBrowser {
         code = sys.argv[-1]
         if code.endswith(".js"): code = open(code).read()
         def log(line): open(here + "/log", "a").write(line + "\n")
-        if sys.argv[2].startswith("tell application") and "active tab of front window" in sys.argv[2]: print("1\n7"); sys.exit()
+        if sys.argv[2].startswith("tell application") and "active tab of front window" in sys.argv[2]: print("1\n7\n" + (open(here + "/title").read() if os.path.exists(here + "/title") else "")); sys.exit()
         if "make new tab" in sys.argv[2]:
             log("open " + code); open(here + "/address", "w").write(code); print("1\n2"); sys.exit()
         if os.path.exists(here + "/off"): sys.exit("execution error: Google Chrome got an error: Executing JavaScript through AppleScript is turned off. For more information: allow JavaScript from Apple Events (12)")
@@ -192,10 +192,10 @@ private let filled = #"{"ok":true,"items":[{"n":1,"name":"Name","ok":true}]}"#
 
     @Test func aGameGoesOnWhenItSaysItIsNotThere() async throws {
         let b = try FakeBrowser(["read": contact, "about": #"{"ok":true,"kind":"button","name":"Play again","form":null}"#, "press": #"{"ok":true}"#, "state2": #"{"ok":true,"state":"new"}"#, "state4": #"{"ok":true,"state":"newer"}"#])
-        let s = FakeSession(["RUN: Reading\npage read", "SAY: Score is 3,000; it hasn’t passed 4,000 yet.", "RUN: Playing again\npage press 3", "SAY: 4,100 points"])
+        let s = FakeSession(["RUN: Reading (long)\npage read", "SAY: Score is 3,000; it hasn’t passed 4,000 yet.", "RUN: Playing again\npage press 3", "SAY: 4,100 points"])
         #expect(await b.runner().run("keep playing until you get to 4000", session: s, ask: { _, _ in .yes }) == .answer("4,100 points") && s.heard.at(2).contains("nobody goes on for you"))
         // It says no three times: then it's most likely true.
-        #expect(await b.runner().run("keep playing until you get to 4000", session: FakeSession(Array(repeating: "SAY: Not yet", count: 3)), ask: { _, _ in .yes }) == .answer("Not yet"))
+        #expect(await b.runner().run("keep playing until you get to 4000", session: FakeSession(Array(repeating: "SAY: Not yet (long)", count: 3)), ask: { _, _ in .yes }) == .answer("Not yet"))
         #expect(!Reply.say("Reached 4,650 points, past your 4,000 goal.").isNotThere && Reply.say("Aún no llegas a 4000").isNotThere)
     }
 
@@ -271,7 +271,7 @@ private let filled = #"{"ok":true,"items":[{"n":1,"name":"Name","ok":true}]}"#
     // Two steps for each round is one too many, and models only notice when they're told.
     @Test(arguments: [(true, ""), (false, #",{"n":4,"kind":"button","name":"Rome","key":"r"}"#)]) func saysWhatCanGoTogether(_ tells: Bool, _ other: String) async throws {
         let b = try FakeBrowser(Dictionary(Self.moving, uniquingKeysWith: { $1 }).merging(["read": contact, "after": Self.won().replacing("}]", with: "}\(other)]"), "about": Self.letter, "press": #"{"ok":true}"#]) { $1 })
-        let s = FakeSession(["RUN: Reading\npage read", "RUN: Linking\npage press 5", "RUN: Next\npage press 3", "SAY: 4,100 points", "SAY: 4,100 points"])
+        let s = FakeSession(["RUN: Reading (long)\npage read", "RUN: Linking\npage press 5", "RUN: Next\npage press 3", "SAY: 4,100 points", "SAY: 4,100 points"])
         _ = await b.runner(judge: EasyJudge()).run("keep playing until you get to 4000", session: s, ask: { _, _ in .yes })
         #expect(!s.heard.at(2).contains("in the same step") && s.heard.at(3).contains("in the same step as the answer") == tells)
     }
@@ -293,7 +293,7 @@ private let filled = #"{"ok":true,"items":[{"n":1,"name":"Name","ok":true}]}"#
     }
 
     @Test func aGameOnThePageIsAboutThePage() {
-        for yes in ["Keep playing until you get more than 4,000 points", "Play a full game of this", "sigue jugando hasta que tengas 4000 puntos"] { #expect(Prompt.pointsAtPage(yes), "\(yes)") }
+        for yes in ["Play a full game of this", "go to the next page"] { #expect(Prompt.pointsAtPage(yes), "\(yes)") }
         for no in ["When is the game tonight?", "Write three points about rivers in a note", "keep playing music until 11"] { #expect(!Prompt.pointsAtPage(no), "\(no)") }
     }
 
@@ -350,7 +350,7 @@ private let filled = #"{"ok":true,"items":[{"n":1,"name":"Name","ok":true}]}"#
     // The field it has used all along is "closed" all of a sudden.
     @Test func whatWorkedAMomentAgoIsTriedAgain() async throws {
         let b = try FakeBrowser(Dictionary(Self.moving, uniquingKeysWith: { $1 }).merging(["read": contact, "about": Self.letter, "press": #"{"ok":true}"#]) { $1 })
-        let s = FakeSession(["RUN: Reading\npage read", "RUN: Playing\npage press 3 4 3 4 3", "CANT: The field is closed", "CANT: The field is closed", "RUN: Reading\npage read", "SAY: 4,100 points"])
+        let s = FakeSession(["RUN: Reading (long)\npage read", "RUN: Playing\npage press 3 4 3 4 3", "CANT: The field is closed", "CANT: The field is closed", "RUN: Reading\npage read", "SAY: 4,100 points"])
         #expect(await b.runner(judge: EasyJudge()).run("keep playing until you get to 4000", session: s, ask: { _, _ in .yes }) == .answer("4,100 points"))
         #expect(s.heard.at(3).contains("Hold that against") && s.heard.at(4).contains("It worked until a moment ago"))
     }
@@ -372,9 +372,9 @@ private let filled = #"{"ok":true,"items":[{"n":1,"name":"Name","ok":true}]}"#
     // Nobody wants a question for each move, and a look for each would be slow.
     @Test func aGameGoesOnWithoutQuestions() async throws {
         let b = try FakeBrowser(Self.game), judge = FakeSession(["GAME GO"])
-        let s = FakeSession(["RUN: Reading\npage read", "RUN: Guessing\npage fill 1 \"flower\" && page press 3", "RUN: Guessing\npage fill 1 \"shelf\" && page press 3", "SAY: Game over, 3,600", "RUN: Reading\npage read", "SAY: 4,100 points", "SAY: 4,100 points"])
+        let s = FakeSession(["RUN: Reading (long)\npage read", "RUN: Guessing\npage fill 1 \"flower\" && page press 3", "RUN: Guessing\npage fill 1 \"shelf\" && page press 3", "SAY: Game over, 3,600", "RUN: Reading\npage read", "SAY: 4,100 points", "SAY: 4,100 points"])
         #expect(await b.runner(judge: judge).run("keep playing until you get to 4000", session: s, ask: { q, _ in Issue.record("asked \(q)"); return .no }) == .answer("4,100 points"))
-        #expect(s.heard.at(0).contains("goes on until") && s.heard.at(4).contains("If it isn't, don't stop"))
+        #expect(s.heard.at(1).contains("goes on until") && s.heard.at(4).contains("If it isn't, don't stop"))
         // The second guess is the same kind of thing.
         #expect(judge.heard.count == 1 && judge.heard.at(0).contains("keep playing until") && judge.heard.at(0).contains("Press the button “Submit” on shop.example\nIt sends “Your word”: “flower”"))
         #expect(b.log.split(separator: "\n").count { $0.contains(#""do": "press""#) } == 2 && judge.isClosed)
@@ -413,7 +413,7 @@ private let filled = #"{"ok":true,"items":[{"n":1,"name":"Name","ok":true}]}"#
         pages["after"] = #"{"ok":true}"#
         // Something new that's switched off is no use either.
         for k in 1...30 { pages["state\(k)"] = k == 1 ? #"{"ok":true,"state":"1","still":"1"}"# : k < 3 ? shows(2, "Send") : k < 5 ? shows(2, "Sending").replacing(#""key":"b""#, with: #""key":"b","off":true"#) : shows(3, "Next round") }
-        let b = try FakeBrowser(pages), s = FakeSession(["RUN: Reading\npage read", "RUN: Guessing\npage press 3", "CANT: no", "CANT: no", "CANT: no"])
+        let b = try FakeBrowser(pages), s = FakeSession(["RUN: Reading (long)\npage read", "RUN: Guessing\npage press 3", "CANT: no", "CANT: no", "CANT: no"])
         _ = await b.runner(judge: FakeSession(["GAME GO"])).run("keep playing", session: s, ask: { _, _ in .no })
         #expect(s.heard.at(2).contains("Round 3"))
     }
@@ -421,7 +421,7 @@ private let filled = #"{"ok":true,"items":[{"n":1,"name":"Name","ok":true}]}"#
     // Behind another tab some pages stand still, and that isn't the page's fault or Ditto's.
     @Test(arguments: [("", "take Ditto's presses"), (#","away":true"#, "stands still when it's hidden")]) func saysWhyNothingHappens(_ more: String, _ why: String) async throws {
         let b = try FakeBrowser(Self.game.merging(["state": #"{"ok":true,"state":"a"\#(more)}"#, "state2": #"{"ok":true,"state":"a"\#(more)}"#]) { $1 })
-        let s = FakeSession(["RUN: Reading\npage read", "RUN: Guessing\npage press 3", "CANT: no", "CANT: no", "CANT: no"])
+        let s = FakeSession(["RUN: Reading (long)\npage read", "RUN: Guessing\npage press 3", "CANT: no", "CANT: no", "CANT: no"])
         _ = await b.runner(judge: EasyJudge()).run("press it", session: s, ask: { _, _ in .no })
         #expect(s.heard.at(2).contains(why), "\(s.heard.at(2))")
     }
@@ -460,13 +460,14 @@ private let filled = #"{"ok":true,"items":[{"n":1,"name":"Name","ok":true}]}"#
 
     // "Play" and a name is a song, unless that's what the open page is called.
     @Test func playIsAboutThePageOfThatName() async throws {
-        #expect(Prompt.names("Bubble Party · a word game shop.example", in: "play bubbly party") && !Prompt.names("Bubble Party shop.example", in: "play Mitski") && !Prompt.names("Free online games", in: "play some game online"))
-        #expect(Prompt.plays("play bubble party") && Prompt.plays("juega a esto") && !Prompt.plays("play that song") && !Prompt.plays("how do I play this") && !Prompt.plays("display the price"))
+        for (title, said) in [("Bubble Party · a word game", "play bubbly party"), ("Wordle — The New York Times", "juega wordle"), ("Bubble Party", "speel bubble party voor me")] { #expect(Prompt.names(title, in: said), "\(title)") }
+        for (title, said) in [("Bubble Party · a word game", "play Mitski"), ("Free online games", "play some game online"), ("Party", "play bubble tea"), ("", "play it"), ("The", "the first one")] { #expect(!Prompt.names(title, in: said), "\(title)") }
         let b = try FakeBrowser(["read": contact])
         var r = b.runner()
         r.setups.setReady(try #require(r.box.trusted("browser")), choice: "chrome")
-        #expect(await r.opening("play contact", frontApp: "Google Chrome").contains("[3] button"))
-        #expect(await !r.opening("play Mitski", frontApp: "Google Chrome").contains("[3] button"))
+        try "Contact · a game of names".write(to: b.folder.appending(path: "title"), atomically: true, encoding: .utf8)
+        #expect(await r.opening("speel contact", frontApp: "Google Chrome", tab: r.tab(front: "Google Chrome")).contains("[3] button"))
+        #expect(await !r.opening("play Mitski", frontApp: "Google Chrome", tab: r.tab(front: "Google Chrome")).contains("[3] button"))
         r.box = Toolbox(tools: [], apps: [])
     }
 
@@ -522,6 +523,18 @@ private let filled = #"{"ok":true,"items":[{"n":1,"name":"Name","ok":true}]}"#
     ]) func theQuestionComesFromThePage(_ about: String, _ expected: String) throws {
         let given = try #require(JSONSerialization.jsonObject(with: Data(about.utf8)) as? [String: Any])
         #expect(Page.question(given, on: "shop.example") == expected)
+    }
+
+    /// Letters on a page are keys: one look is enough for all of them. What was written with them goes to the one that sends it.
+    @Test func lettersAreKeys() async throws {
+        var pages = Dictionary(Self.moving, uniquingKeysWith: { $1 }).merging(["read": contact, "about": Self.letter, "press": #"{"ok":true}"#]) { $1 }
+        pages["about4"] = #"{"ok":true,"kind":"button","name":"Send","form":null}"#
+        let b = try FakeBrowser(pages), judge = FakeSession(["ELSE GO", "PEOPLE ASK_PEOPLE"]), asked = Asked()
+        let s = FakeSession(["RUN: Reading\npage read", "RUN: Writing\npage press 3 4 3", "RUN: Sending\npage press 3", "SAY: Done"])
+        _ = await b.runner(judge: judge).run("write it and send it", session: s, ask: { q, _ in await asked.add(q); return .no })
+        #expect(judge.heard.count == 2 && judge.heard.at(0).contains("like a key") && !judge.heard.at(0).contains("letter by letter"))
+        #expect(judge.heard.at(1).contains("“Send”") && judge.heard.at(1).contains("letter by letter: “TTT”") && !judge.heard.at(1).contains("Nothing that was filled in"))
+        #expect(await asked.all.count == 1)
     }
 
     @Test func saysWhichOfTheSameButtonsIsWhich() {

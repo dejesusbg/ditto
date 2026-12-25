@@ -126,12 +126,6 @@ public struct Recipes: Sendable {
     /// Whether these words were understood on their own before.
     func knows(_ request: String) -> Bool { all().contains { Self.shape($0.request).words == Self.shape(request).words && !Self.points(request, $0.command) } }
 
-    /// "No, the other one" is about the request before it.
-    static func corrects(_ request: String) -> Bool { Guard.matches(#"^\W*(no|not|nope|wrong|undo|that'?s (not|wrong)|i (said|meant|wanted)|eso no|así no|mal|deshaz|quise|dije)\b"#, request.replacing("’", with: "'")) }
-
-    /// "Actually, say I'll be late": a change to what's being asked about.
-    static func changes(_ answer: String) -> Bool { corrects(answer) || Guard.matches(#"^\W*(actually|okay|ok|but|and|mejor)?\W*(say|make it|write|put|change it|dile|di|pon|escribe|cámbialo)\b|\b(instead|en vez de eso)\W*$"#, answer) }
-
     /// It may have been wrong, so it has to prove itself again.
     public func doubt(_ request: String) {
         let entries = all(), words = Self.shape(request).words

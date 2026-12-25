@@ -56,6 +56,24 @@ public final class Judge: @unchecked Sendable {
         return try await answer(Self.again).map(Self.verdict) ?? .ask(nil)
     }
 
+    /// A text for the clipboard goes to nobody, so there's one thing to decide: is it what they wanted to have?
+    func copies(_ command: String, after site: String, said: String) async throws -> Verdict {
+        let verdict = try await answer("""
+            The user said: \(said)
+            They said that about what they have in front, and the assistant has seen it (\(site)).
+
+            Next, it puts the text below on their clipboard. That sends nothing: only they see it, and they decide if they paste it anywhere. So who a text is for, and \
+            what it says yes or no to, is no reason to ask.
+            \(command)
+
+            Is that a text they could want for what they said, like a reply, a line, a draft, a translation, a summary, or something they wanted out of it? Then it's ELSE GO. \
+            If it's an address, code or something for a terminal that they didn't ask for, or has nothing to do with what they said, it's ELSE ASK_OTHER. Two words.
+            """).map(Self.verdict) ?? .ask(nil)
+        guard verdict == .ask(Self.risks["PEOPLE"]) else { return verdict }
+        // It has mixed that up with sending it.
+        return try await answer("Nobody gets that text: it's on the user's own clipboard. Is it a text they could want for what they said? ELSE GO or ELSE ASK_OTHER.").map(Self.verdict) ?? .ask(nil)
+    }
+
     static let again = """
         You said PEOPLE and GO, and this sends something. Look once more. If this is the step that sends their message, post, booking, order or application, \
         it's ASK_PEOPLE or ASK_MONEY, whatever they asked for. If it's only a step before that, like a search, a filter or the next page of a form, it's GO. Two words again.

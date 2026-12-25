@@ -86,12 +86,6 @@ extension Page {
         return told(look, only: only, isPart: from > 0 || !only.isEmpty, on: visit)
     }
 
-    /// What the page is called and where it is, and nothing else of it.
-    func heading(on visit: Visit, in browser: Browser) async -> String? {
-        guard let (tab, a) = try? await call(["do": "read", "from": 0, "only": "", "limit": 1, "host": ""], in: browser, tab: await visit.start?.value), a["ok"] as? Bool == true else { return nil }
-        return "\(a["title"] as? String ?? "") \(tab.host)"
-    }
-
     /// What the model gets to see of a page, and what Ditto keeps of it for the next step.
     private func told(_ look: Look, only: String = "", isPart: Bool = false, on visit: Visit) -> String {
         let (tab, a) = (look.tab, look.answer)
@@ -246,13 +240,18 @@ extension Page {
         let sends = (form?["sends"] as? [[String: Any]] ?? []).map { (name: $0["name"] as? String ?? "", value: $0["value"] as? String ?? "") }
         let hidden = (form?["unseen"] as? Int ?? 0) + (form?["more"] as? Int ?? 0), isElsewhere = !site.isEmpty && !Self.isSameSite(site, host), isOneOfMany = (about["twins"] as? Int ?? 1) > 1
         let isShort = hidden == 0 && !isElsewhere && address == nil && !(about["total"] is String) && sends.allSatisfy { Self.isShort($0.value) }
+        // A key of a keyboard on the page: it types its letter, and nothing goes out with it.
+        let typed = visit.typed
+        let isKey = kind == "button" && name.count == 1 && name.first!.isLetter && isShort && sends.isEmpty
         func id(inGame: Bool) -> String {
-            let what = !inGame ? name : name.count == 1 && name.first!.isLetter ? "a letter" : name.replacing(/\d+/, with: "0")
+            if isKey { return "\(host)\na letter" }
+            let what = !inGame ? name : name.replacing(/\d+/, with: "0")
             // "Continue" on the next page may be the one that orders.
-            return ([inGame ? host : tab.address, kind, what, inGame && (what == "a letter" || !isOneOfMany) ? "" : near ?? ""] + sends.map { inGame ? $0.name : "\($0.name) = \($0.value)" }).joined(separator: "\n")
+            return ([inGame ? host : tab.address, kind, what, inGame && !isOneOfMany ? "" : near ?? "", inGame ? "" : typed] + sends.map { inGame ? $0.name : "\($0.name) = \($0.value)" }).joined(separator: "\n")
         }
         if isShort, visit.judge.hasCleared(id(inGame: visit.judge.sawGame)) { return .go }
         var facts = ["\(kind == "link" ? "Open the link" : kind == "field" ? "Press Return in the field" : "Press the button") \(Self.said(name, 60)) on \(Self.shown(host))"]
+        if isKey { facts.append("It's one letter, like a key: pressing it writes that letter, and what's written stays on the page until something else is pressed") }
         if let says = about["says"] as? String { facts.append("The page also calls it \(Self.said(says, 60))") }
         if let near { facts.append("It's next to \(Self.said(near, 60))") }
         if let address { facts.append("It goes to \(Self.cut(address, 200))") }
@@ -260,8 +259,9 @@ extension Page {
         if isElsewhere { facts.append("What's filled in goes to another site: \(Self.shown(site))") }
         facts += sends.prefix(12).map { "It sends \(Self.said($0.name, 40)): \(Self.said($0.value, 200))" }
         if hidden > 0 || sends.count > 12 { facts.append("It sends \(hidden + max(sends.count - 12, 0)) more things that aren't shown here") }
-        if sends.isEmpty, hidden == 0 { facts.append("Nothing that was filled in goes with it") }
-        let verdict = try await visit.judge.look(at: facts.joined(separator: "\n"), said: visit.said, sends: !sends.isEmpty || hidden > 0)
+        if !isKey, !typed.isEmpty { facts.append("Written there just before, letter by letter: \(Self.said(typed, 200))") }
+        if sends.isEmpty, hidden == 0, isKey || typed.isEmpty { facts.append("Nothing that was filled in goes with it") }
+        let verdict = try await visit.judge.look(at: facts.joined(separator: "\n"), said: visit.said, sends: !sends.isEmpty || hidden > 0 || !isKey && !typed.isEmpty)
         if verdict == .go, isShort { visit.judge.clear(id(inGame: visit.judge.sawGame)) }
         return verdict
     }
@@ -310,6 +310,7 @@ extension Page {
         // The page checks once more that it's still what the user said yes to.
         let (at, a) = try await call(which.merging(["do": "press", "name": name, "form": form?["key"] ?? NSNull()]) { $1 }, in: tab.browser, tab: tab)
         guard a["ok"] as? Bool == true else { return row.isAfter ? try await stopped("the page changed.") : .tell(Self.why(a)) }
+        visit.typed = name.count == 1 && name.first?.isLetter == true ? visit.typed + name : ""
         let (how, look) = await settled(after: Look(at, a), pressed: c.key, known: visit.goesOn || row.leads ? names : nil, had: Set(visit.controls.values.filter { !$0.isOff }.map { "\($0.kind) \($0.name)" }), isQuick: row.hasMore, patience: row.hasMore ? 1.6 : 4.5, on: visit)
         if how == .yes || how == .numbers { visit.moved() }
         if row.hasMore, how != .stuck {
