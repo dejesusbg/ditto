@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.0
+
+- **Edit a video in CapCut by asking.** "In CapCut, edit the video in my demo folder: cut the silences, add captions, and play it." It makes the
+  video and also a CapCut project with the same cuts and captions, so you can still change them there. CapCut closes first, because its projects
+  can only be changed while it's closed.
+- **The pill says how far a video is**: cutting the silences, adding captions, saving.
+- **The right tool comes first** when a request could be for a few of them.
+- **`ditto-cli` starts right away in Terminal.** It used to wait 8 seconds.
+
 ## 0.6.0
 
 - **See what Ditto has learned, and take it back.** It keeps how it did things that worked, so they go quicker next time. Now they're in

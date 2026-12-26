@@ -1,0 +1,3 @@
+#!/bin/zsh
+# The same as video-edit, and a CapCut project of it too: capcut-edit a.mov --cut-silence --captions -o new.mp4
+exec ditto-cli video --capcut "$@"

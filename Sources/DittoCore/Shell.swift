@@ -194,7 +194,7 @@ public struct Shell: Sendable {
         let fallback = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         let probe = Shell(path: fallback, timeout: 8)
-        let out = try? await probe.run("/bin/zsh -lic 'print -r -- \"DITTO_PATH=$PATH\"' 2>/dev/null")
+        let out = try? await probe.run("/bin/zsh -li +m -c 'print -r -- \"DITTO_PATH=$PATH\"' 2>/dev/null")
         let found = out?.text.components(separatedBy: .newlines).last { $0.hasPrefix("DITTO_PATH=") }?.dropFirst(11)
         var parts = (found.map(String.init) ?? fallback).split(separator: ":").map(String.init)
         for extra in ["\(home)/.local/bin", "/opt/homebrew/bin"] where !parts.contains(extra) { parts.append(extra) }

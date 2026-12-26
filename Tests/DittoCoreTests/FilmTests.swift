@@ -44,6 +44,32 @@ struct FilmTests {
         #expect(titles[3].time == 3..<4 && abs(titles[6].time.upperBound - 7.0) < 0.001)
     }
 
+    @Test func aCapCutProjectHasTheSameCutsAndWords() throws {
+        let clip = URL(filePath: "/tmp/talk.mov"), said = ["You", "hold", "a", "key.", "And", "say", "it."].enumerated().map { Film.Word(text: $1, start: Double($0) / 2, end: Double($0) / 2 + 0.4) }
+        let cuts = Film.Cuts(parts: [(clip, 1...3), (clip, 6...7.5)], words: said, size: CGSize(width: 1920, height: 1080), rate: 30)
+        let project = CapCut.project(cuts, named: "talk"), tracks = try #require(project["tracks"] as? [[String: Any]])
+        let clips = try #require(tracks[0]["items"] as? [[String: Any]]), lines = try #require(tracks[1]["items"] as? [[String: Any]])
+        #expect(clips.map { $0["start"] as? Double } == [0, 2] && clips.map { $0["sourceStart"] as? Double } == [1, 6] && clips.map { $0["duration"] as? Double } == [2, 1.5])
+        #expect(lines.map { $0["text"] as? String } == ["You hold a key.", "And say it."])
+        #expect(JSONSerialization.isValidJSONObject(project))
+        // Nobody talks: no empty track, which it wouldn't take.
+        #expect((CapCut.project(.init(parts: cuts.parts, words: [], size: cuts.size, rate: 30), named: "talk")["tracks"] as? [Any])?.count == 1)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func stepsAreShownAsTheyComeAndNothingElseIs() async throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "ditto-\(UUID().uuidString).txt")
+        try Data().write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        actor Seen { var all: [Film.Step] = []; func add(_ s: Film.Step) { all.append(s) } }
+        let seen = Seen(), following = Task { await Film.Step.follow(file) { await seen.add($0) } }
+        try Data("Cutting the silences\nPress the key to pay\n".utf8).write(to: file)
+        while await seen.all.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        try Data("Cutting the silences\nPress the key to pay\nAdding captions\n".utf8).write(to: file)
+        while await seen.all.count < 2 { try await Task.sleep(for: .milliseconds(20)) }
+        following.cancel()
+        #expect(await seen.all == [.cutting, .captions])
+    }
+
     @Test func eachClipStartsASentence() {
         let heard = [Film.Word(text: "Mac", start: 1, end: 1.4), Film.Word(text: "to", start: 1.4, end: 1.8), Film.Word(text: "rename", start: 1.8, end: 2.6), Film.Word(text: "these,", start: 2.6, end: 2.9), Film.Word(text: "and", start: 3.2, end: 3.6)]
         let fitted = Film.fit(heard, clips: [0, 2, 3])

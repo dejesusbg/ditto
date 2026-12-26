@@ -177,10 +177,11 @@ public struct Toolbox: Sendable {
         return tools.filter { !Self.words($0.name).isDisjoint(with: said) }
     }
 
-    /// Trusted tools on this Mac that the request seems to be about.
+    /// Trusted tools on this Mac that the request seems to be about, the one it says most about first.
     public func trustedNamed(in request: String) -> [Trusted] {
         let said = Set(request.lowercased().folding(options: .diacriticInsensitive, locale: nil).split(whereSeparator: { !$0.isLetter && !$0.isNumber }).flatMap { [String($0), $0.hasSuffix("s") ? String($0.dropLast()) : String($0)] })
-        return trusted.filter { installed.contains($0.id) && !said.isDisjoint(with: $0.words) }
+        return trusted.enumerated().filter { installed.contains($1.id) }.map { (at: $0, tool: $1, fits: said.intersection($1.words).count) }.filter { $0.fits > 0 }
+            .sorted { ($1.fits, $0.at) < ($0.fits, $1.at) }.map(\.tool)
     }
 
     public func appsNamed(in request: String) -> [App] {

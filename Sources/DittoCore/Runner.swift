@@ -826,6 +826,18 @@ public struct Runner: Sendable {
         }
         var shell = shell
         shell.settings = box.trusted.compactMap(\.env).reduce(into: [:]) { $0.merge($1) { $1 } }
+        // Editing a video takes a while, so the pill says how far it is.
+        var following: Task<Void, Never>?
+        if Commands.uses(in: command).contains(where: { ["video-edit", "capcut-edit"].contains($0.program) }) {
+            let steps = FileManager.default.temporaryDirectory.appending(path: "ditto-steps-\(UUID().uuidString).txt")
+            FileManager.default.createFile(atPath: steps.path, contents: nil, attributes: [.posixPermissions: 0o600])
+            shell.settings[Film.Step.file] = steps.path
+            following = Task {
+                await Film.Step.follow(steps) { await user.onEvent(.status($0.rawValue)) }
+                try? FileManager.default.removeItem(at: steps)
+            }
+        }
+        defer { following?.cancel() }
         return try await shell.run(command, sandbox: Sandbox(for: command, trusted: box.trusted, allowed: Set(setups.allowed)), replaces: replaces)
     }
 

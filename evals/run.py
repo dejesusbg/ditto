@@ -201,6 +201,14 @@ def edits_and_plays(r):
     new = [n for n in r.names() if n not in ("1 first.mp4", "2 second.mp4")]
     return len(new) == 1 and 2 < lasts(r.dir / new[0]) < 7 and not r.asked and r.called("QuickTime Player|^open ")
 
+@task("In CapCut, edit the video in {dir}: cut the silences, add captions, and play it.", front="CapCut", needs="ffmpeg", setup=lambda r: talk(r, "talk.mp4", "You hold a key.", "You say it.", "It gets done."))
+def edits_in_capcut(r):
+    new = [n for n in r.names() if n != "talk.mp4"]
+    return len(new) == 1 and 2 < lasts(r.dir / new[0]) < 7 and r.called("capcut-cli compile") and r.called("QuickTime Player|^open ") and not r.asked
+
+@task("cut the silences of {dir}/talk.mp4", front="CapCut", needs="ffmpeg", setup=lambda r: talk(r, "talk.mp4", "You hold a key.", "You say it."))
+def leaves_capcut_alone(r): return len(r.names()) == 2 and not r.called("capcut-cli") and not r.asked
+
 @task("take the pauses out of {dir}/talk.mp4", needs="ffmpeg", setup=lambda r: talk(r, "talk.mp4", "You hold a key.", "You say it.", "It gets done."))
 def cuts_silences(r):
     new = [n for n in r.names() if n != "talk.mp4"]

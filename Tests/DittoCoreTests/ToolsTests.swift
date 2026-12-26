@@ -43,6 +43,12 @@ func temporary(_ name: String) -> URL {
         return try Catalog.read(folder)
     }
 
+    @Test func theToolItSaysMostAboutComesFirst() {
+        let all = Catalog.all(), box = Toolbox(tools: [], apps: [], trusted: all, installed: Set(all.map(\.id)))
+        #expect(box.trustedNamed(in: "In CapCut, edit the video in the demo folder: cut the silences, add captions, and play it.").first?.id == "video")
+        #expect(box.trustedNamed(in: "add subtitles to my last capcut project").first?.id == "capcut")
+    }
+
     @Test func aGoodOneIsRead() throws { #expect(try read { _ in }.id == "toy") }
 
     @Test func brokenOnesSayWhy() {

@@ -1,4 +1,6 @@
+- Only when they say CapCut, not because it's the app in front: `capcut-edit talk.mov --cut-silence --captions --play -o "talk edited.mp4"`, with the same options as `video-edit`. It makes the video and also a CapCut project with the same cuts and captions, and closes CapCut first, which it has to (CapCut saves by itself). So that one command is all of it.
 - Everything at once: `video-edit "1 intro.mov" "2 demo.mov" --cut-silence --captions --play -o "video.mp4"`. The clips go in the order they're given. Leave out the options they didn't ask for, and don't use `open`: `--play` does that.
+- The new video goes in the same folder as the clip, unless they say where. Names with spaces go in quotes, also after `-o`.
 - `--cut-silence` takes out the pauses (in a screen recording, what moves stays), `--captions` writes what's said on the picture, word by word, `--vertical` makes it 9:16 for a phone, and `--play` plays it full screen when it's done (only if they ask to see, open or play it).
 - One clip is fine too: `video-edit talk.mov --captions -o "talk with captions.mp4"`.
 - Put them in the order of the number in their name, or else the oldest first. If you don't have their names yet, look first with RUN and `ls -tr`. Skip one that's already the result of another edit.

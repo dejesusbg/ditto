@@ -19,13 +19,52 @@ public struct Film: Sendable {
         var end: Double
     }
 
-    /// Returns what it did, in a few words.
-    public func save(to file: URL, locale: Locale, whisper: Whisper? = nil, names: [String] = []) async throws -> String {
+    /// What it's made of, for a project in another editor.
+    public struct Cuts: Sendable {
+        var parts: [(clip: URL, time: ClosedRange<Double>)]
+        var words: [Word]
+        var size: CGSize
+        var rate: Int
+    }
+
+    /// What it's doing, for the pill. A command can only show these there, never words of its own.
+    public enum Step: String, Sendable, CaseIterable {
+        case closing = "Closing CapCut", cutting = "Cutting the silences", captions = "Adding captions", project = "Making the CapCut project", saving = "Saving the video"
+
+        static let file = "DITTO_STEPS"
+        /// Tells the Ditto that runs this command.
+        public func tell() {
+            guard let path = ProcessInfo.processInfo.environment[Self.file], let file = FileHandle(forWritingAtPath: path) else { return }
+            defer { try? file.close() }
+            _ = try? file.seekToEnd()
+            try? file.write(contentsOf: Data((rawValue + "\n").utf8))
+        }
+
+        /// Calls `show` with each step a command gets to, until it's cancelled.
+        static func follow(_ file: URL, show: @Sendable (Step) async -> Void) async {
+            var shown = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(100))
+                let told = (try? String(contentsOf: file, encoding: .utf8))?.split(separator: "\n").compactMap { Step(rawValue: String($0)) } ?? []
+                for step in told.dropFirst(shown) where !Task.isCancelled {
+                    await show(step)
+                    // Long enough to read, also when the work itself takes less.
+                    try? await Task.sleep(for: .milliseconds(700))
+                }
+                shown = told.count
+            }
+        }
+    }
+
+    /// Returns what it did, in a few words. `project` gets the cuts and the words once they're known.
+    public func save(to file: URL, locale: Locale, whisper: Whisper? = nil, names: [String] = [], project: ((Cuts) async throws -> Void)? = nil) async throws -> String {
         guard !FileManager.default.fileExists(atPath: file.path) else { throw SessionError.failed("\(file.path) is already there. Pick another name") }
         guard Private.kind(of: file.path) == nil, !Private.isStartup(file.path) else { throw SessionError.failed("Not there") }
         guard !clips.isEmpty else { throw SessionError.failed("Which videos?") }
         let film = AVMutableComposition()
         var scenes: [Scene] = [], end = CMTime.zero, uncut = 0.0, size = CGSize.zero, rate: Float = 30, showsScreen = false
+        var kept: [(clip: URL, time: ClosedRange<Double>)] = []
+        if cutsSilence { Step.cutting.tell() }
         for clip in clips {
             let asset = AVURLAsset(url: clip)
             guard let picture = try? await asset.loadTracks(withMediaType: .video).first else { throw SessionError.failed("\(clip.lastPathComponent) isn't a video that macOS can open") }
@@ -46,6 +85,7 @@ public struct Film: Sendable {
             for part in parts {
                 let range = CMTimeRange(start: CMTime(seconds: part.lowerBound, preferredTimescale: 600), end: CMTime(seconds: part.upperBound, preferredTimescale: 600)).intersection(all)
                 try pictures.insertTimeRange(range, of: picture, at: end)
+                kept.append((clip, range.start.seconds...range.end.seconds))
                 if let sound { try sounds?.insertTimeRange(range, of: sound, at: end) }
                 end = end + range.duration
             }
@@ -55,9 +95,15 @@ public struct Film: Sendable {
 
         var said: [Word] = []
         if captions {
+            Step.captions.tell()
             // The cut film is what's heard, so the times are already right.
             said = Self.fit(try await Self.words(in: try await Self.samples(of: film), locale: locale, whisper: whisper, names: names), clips: scenes.map(\.timeRange.start.seconds))
         }
+        if let project {
+            Step.project.tell()
+            try await project(Cuts(parts: kept, words: said, size: size, rate: Int(rate.rounded())))
+        }
+        Step.saving.tell()
         // Above the buttons that apps put over a tall video, or the Dock and what else is at the bottom of a screen.
         let height = size.height > size.width ? 0.24 : showsScreen ? 0.2 : 0.07
         let titles = Self.titles(said).map { ($0.time, Self.draw($0.words, bright: $0.bright, on: size, at: height)) }
@@ -212,16 +258,27 @@ public struct Film: Sendable {
         var time: Range<Double>
     }
 
-    /// A few words at a time, with the one that's being said lit up.
-    static func titles(_ words: [Word]) -> [Title] {
+    /// A few words at a time.
+    private static func groups(_ words: [Word]) -> [(words: [Word], over: Double)] {
         var groups: [[Word]] = []
         for word in words {
             if let last = groups.last, let before = last.last, last.count < 5, last.map(\.text.count).reduce(0, +) + word.text.count < 26,
                word.start - before.end < 0.6, !".!?".contains(before.text.last ?? " ") { groups[groups.count - 1].append(word) } else { groups.append([word]) }
         }
-        return groups.enumerated().flatMap { g, group in
-            let next = groups.indices.contains(g + 1) ? groups[g + 1][0].start : .infinity, over = min(next, group.last!.end + 0.2)
-            return group.indices.map { i in
+        return groups.enumerated().map { g, group in
+            (group, min(groups.indices.contains(g + 1) ? groups[g + 1][0].start : .infinity, group.last!.end + 0.2))
+        }
+    }
+
+    /// The same words on screen, without lighting them up one by one.
+    static func lines(_ words: [Word]) -> [(text: String, time: Range<Double>)] {
+        groups(words).filter { $0.over > $0.words[0].start }.map { ($0.words.map(\.text).joined(separator: " "), $0.words[0].start..<$0.over) }
+    }
+
+    /// With the one that's being said lit up.
+    static func titles(_ words: [Word]) -> [Title] {
+        groups(words).flatMap { group, over in
+            group.indices.map { i in
                 let start = group[i].start, end = i + 1 < group.count ? group[i + 1].start : over
                 return Title(words: group.map(\.text), bright: i, time: start..<max(start, end))
             }

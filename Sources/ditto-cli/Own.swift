@@ -33,8 +33,9 @@ struct Own {
         ditto-cli tools suggest <name>           put it forward, on a form you see first
         ditto-cli windows                        apps whose window Ditto may look at when you ask:
                                                  windows remove <app>
-        ditto-cli video <clips…> [--cut-silence] [--captions] [--vertical] [--play] -o <new file>
-                                                 put clips together, cut the silences, write captions
+        ditto-cli video <clips…> [--cut-silence] [--captions] [--vertical] [--capcut] [--play] -o <new file>
+                                                 put clips together, cut the silences, write captions,
+                                                 and make a CapCut project of it
         ditto-cli page read                      what the page in Chrome or Safari says, as Ditto sees it
                                                  also: find "words", fill <n> "value", press <n>, open <address>
         ditto-cli update                         look for a new version now
@@ -194,18 +195,33 @@ struct Own {
     // MARK: Video
 
     private func video(_ args: [String]) async throws {
-        var args = args, file: URL?
+        var args = args, named: String?
         func here(_ name: String) -> URL { URL(filePath: (name as NSString).expandingTildeInPath) }
-        if let i = args.firstIndex(of: "-o"), args.indices.contains(i + 1) { file = here(args[i + 1]); args.removeSubrange(i...i + 1) }
+        if let i = args.firstIndex(of: "-o"), args.indices.contains(i + 1) { named = args[i + 1]; args.removeSubrange(i...i + 1) }
         let flags = Set(args.filter { $0.hasPrefix("--") }), clips = args.filter { !$0.hasPrefix("--") }
-        guard let file, !clips.isEmpty, flags.isSubset(of: ["--cut-silence", "--captions", "--vertical", "--play"]) else {
-            throw Wrong("It takes: <clips…> [--cut-silence] [--captions] [--vertical] [--play] -o <new file.mp4>")
+        guard let named, !clips.isEmpty, flags.isSubset(of: ["--cut-silence", "--captions", "--vertical", "--capcut", "--play"]) else {
+            throw Wrong("It takes: <clips…> [--cut-silence] [--captions] [--vertical] [--capcut] [--play] -o <new file.mp4>")
         }
+        // Before any work: half a name is most often one with a space and no quotes.
+        if let gone = clips.first(where: { !FileManager.default.fileExists(atPath: here($0).path) }) { throw Wrong("There's no \(gone). A name with spaces goes in quotes, also after -o") }
+        // Only a name, without a folder: next to the clip, not wherever this happens to run.
+        let file = named.contains("/") ? here(named) : here(clips[0]).deletingLastPathComponent().appending(path: named)
+        let folder = file.deletingLastPathComponent().path
+        guard FileManager.default.isWritableFile(atPath: folder) else { throw Wrong("Nothing was made: Ditto can't save anything in \(folder)") }
         var film = Film(clips.map(here))
         (film.cutsSilence, film.captions, film.vertical) = (flags.contains("--cut-silence"), flags.contains("--captions"), flags.contains("--vertical"))
+        let capcut = flags.contains("--capcut") ? CapCut(path: path) : nil
+        if let capcut {
+            try capcut.check()
+            try await capcut.close()
+        }
         let whisper = Whisper(), place = film.captions ? settings.whisper(in: path) : nil
         if let place { whisper.wake(place) }
-        print(try await film.save(to: file, locale: settings.locale, whisper: place == nil ? nil : whisper, names: Names().worthHearing(in: Toolbox.scan(path: path))))
+        var project: String?
+        let did = try await film.save(to: file, locale: settings.locale, whisper: place == nil ? nil : whisper, names: Names().worthHearing(in: Toolbox.scan(path: path)), project: capcut.map { capcut in
+            { project = try await capcut.save($0, named: file.deletingPathExtension().lastPathComponent) }
+        })
+        print(did + (project.map { ", and a CapCut project called \($0), ready the next time CapCut opens" } ?? ""))
         if flags.contains("--play") {
             let file = Shell.quote(file.standardizedFileURL.path)
             let script = #"on run {f}"# + "\n" + #"tell application "QuickTime Player""# + "\nactivate\nset d to open (POSIX file f)\npresent d\nplay d\nend tell\nend run"

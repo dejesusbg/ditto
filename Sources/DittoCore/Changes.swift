@@ -33,7 +33,7 @@ struct Changes: Sendable, Equatable {
     /// Programs that only read, make and move files. A command with anything else in it does more than this can take back.
     private static let programs = Guard.harmless.union([
         "find", "xargs", "sort", "uniq", "date", "sed", "awk", "tee", "ln", "zip", "unzip", "tar", "gzip", "gunzip", "ditto", "sips", "textutil", "trash", "rm", "rmdir",
-        "ffmpeg", "ffprobe", "magick", "gs", "yt-dlp", "pdf-text", "pdf-pages", "video-edit", "officecli", "exiftool", "qrencode",
+        "ffmpeg", "ffprobe", "magick", "gs", "yt-dlp", "pdf-text", "pdf-pages", "video-edit", "capcut-edit", "officecli", "exiftool", "qrencode",
     ])
     static func isAll(of command: String) -> Bool { Set(Commands.uses(in: command).map(\.program)).isSubset(of: programs) }
 
