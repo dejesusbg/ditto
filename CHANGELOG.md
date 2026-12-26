@@ -8,6 +8,7 @@
 - **The pill says how far a video is**: cutting the silences, adding captions, saving.
 - **The right tool comes first** when a request could be for a few of them.
 - **`ditto-cli` starts right away in Terminal.** It used to wait 8 seconds.
+- **Edited videos keep their colours.** They came out a little lighter than the original.
 
 ## 0.6.0
 

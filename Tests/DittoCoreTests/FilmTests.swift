@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import Testing
 @testable import DittoCore
@@ -97,5 +98,42 @@ struct FilmTests {
         await #expect(throws: (any Error).self) { try await Film([there]).save(to: there, locale: Locale(identifier: "en-US")) }
         await #expect(throws: (any Error).self) { try await Film([there]).save(to: URL(filePath: NSHomeDirectory() + "/.ssh/new.mp4"), locale: Locale(identifier: "en-US")) }
         #expect(try Data(contentsOf: there) == Data("x".utf8))
+    }
+
+    /// The middle of a video's first picture, as it's shown.
+    private func grey(of file: URL) async throws -> Int {
+        let image = try await AVAssetImageGenerator(asset: AVURLAsset(url: file)).image(at: .zero).image
+        var pixel = [UInt8](repeating: 0, count: 4)
+        let one = try #require(CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        one.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return Int(pixel[1])
+    }
+
+    @Test(.timeLimit(.minutes(1))) func coloursComeOutAsTheyWentIn() async throws {
+        let folder = temporary("colours"), clip = folder.appending(path: "dark.mp4"), new = folder.appending(path: "new.mp4")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let writer = try AVAssetWriter(outputURL: clip, fileType: .mp4)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 320, AVVideoHeightKey: 240, AVVideoColorPropertiesKey: [
+            AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2, AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2, AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2]])
+        let frames = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: nil)
+        writer.add(input)
+        #expect(writer.startWriting())
+        writer.startSession(atSourceTime: .zero)
+        var made: CVPixelBuffer?
+        CVPixelBufferCreate(nil, 320, 240, kCVPixelFormatType_32BGRA, nil, &made)
+        let buffer = try #require(made)
+        CVPixelBufferLockBaseAddress(buffer, [])
+        memset(CVPixelBufferGetBaseAddress(buffer)!, 40, CVPixelBufferGetDataSize(buffer))
+        CVPixelBufferUnlockBaseAddress(buffer, [])
+        for i in 0..<15 {
+            while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(5)) }
+            frames.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(i), timescale: 30))
+        }
+        input.markAsFinished()
+        await writer.finishWriting()
+        _ = try await Film([clip]).save(to: new, locale: Locale(identifier: "en-US"))
+        let (before, after) = (try await grey(of: clip), try await grey(of: new))
+        #expect(abs(before - after) <= 2, "\(before) came out as \(after)")
     }
 }

@@ -109,7 +109,9 @@ public struct Film: Sendable {
         let titles = Self.titles(said).map { ($0.time, Self.draw($0.words, bright: $0.bright, on: size, at: height)) }
         for scene in scenes { scene.titles = titles }
 
-        let look = AVVideoComposition(configuration: .init(customVideoCompositorClass: Painter.self, frameDuration: CMTime(value: 1, timescale: CMTimeScale(rate.rounded())), instructions: scenes, renderSize: size))
+        // Every clip is turned into the usual colours of a video before it's drawn on, so they come out as they went in.
+        let look = AVVideoComposition(configuration: .init(colorPrimaries: AVVideoColorPrimaries_ITU_R_709_2, colorTransferFunction: AVVideoTransferFunction_ITU_R_709_2,
+                                                           colorYCbCrMatrix: AVVideoYCbCrMatrix_ITU_R_709_2, customVideoCompositorClass: Painter.self, frameDuration: CMTime(value: 1, timescale: CMTimeScale(rate.rounded())), instructions: scenes, renderSize: size))
         guard let export = AVAssetExportSession(asset: film, presetName: AVAssetExportPresetHighestQuality) else { throw SessionError.failed("macOS can't save this video") }
         export.videoComposition = look
         try await export.export(to: file, as: file.pathExtension.lowercased() == "mov" ? .mov : .mp4)
@@ -351,7 +353,7 @@ public struct Film: Sendable {
     final class Painter: NSObject, AVVideoCompositing, @unchecked Sendable {
         let sourcePixelBufferAttributes: [String: any Sendable]? = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
         let requiredPixelBufferAttributesForRenderContext: [String: any Sendable] = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
-        private let context = CIContext(options: [.cacheIntermediates: false])
+        private let context = CIContext(options: [.cacheIntermediates: false, .workingColorSpace: NSNull()])
         func renderContextChanged(_ new: AVVideoCompositionRenderContext) {}
 
         func startRequest(_ request: AVAsynchronousVideoCompositionRequest) {
@@ -359,8 +361,8 @@ public struct Film: Sendable {
                 return request.finish(with: SessionError.failed("Couldn't draw the video"))
             }
             let size = request.renderContext.size
-            let frame = request.sourceFrame(byTrackID: scene.track).map { CIImage(cvPixelBuffer: $0) } ?? CIImage(color: .black).cropped(to: CGRect(origin: .zero, size: size))
-            context.render(scene.paint(frame, at: request.compositionTime.seconds, on: size), to: new, bounds: CGRect(origin: .zero, size: size), colorSpace: CGColorSpace(name: CGColorSpace.itur_709))
+            let frame = request.sourceFrame(byTrackID: scene.track).map { CIImage(cvPixelBuffer: $0, options: [.colorSpace: NSNull()]) } ?? CIImage(color: .black).cropped(to: CGRect(origin: .zero, size: size))
+            context.render(scene.paint(frame, at: request.compositionTime.seconds, on: size), to: new, bounds: CGRect(origin: .zero, size: size), colorSpace: nil)
             request.finish(withComposedVideoFrame: new)
         }
     }
