@@ -63,4 +63,6 @@ To install it, paste this in Terminal. macOS blocks the file below if you downlo
 curl -fsSL https://raw.githubusercontent.com/dejesusbg/ditto/main/install.sh | sh
 \`\`\`"
   git fetch -q origin --tags
+  # It's on GitHub now. Left here, this copy shows up in Spotlight as a second Ditto.
+  rm -rf "$APP"
 fi
