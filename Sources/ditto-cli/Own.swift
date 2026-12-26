@@ -33,9 +33,9 @@ struct Own {
         ditto-cli tools suggest <name>           put it forward, on a form you see first
         ditto-cli windows                        apps whose window Ditto may look at when you ask:
                                                  windows remove <app>
-        ditto-cli video <clips…> [--cut-silence] [--captions] [--vertical] [--capcut] [--play] -o <new file>
+        ditto-cli video <clips…> [--cut-silence] [--captions] [--music <song>] [--vertical] [--capcut] [--play] -o <new file>
                                                  put clips together, cut the silences, write captions,
-                                                 and make a CapCut project of it
+                                                 put a song under it, and make a CapCut project of it
         ditto-cli page read                      what the page in Chrome or Safari says, as Ditto sees it
                                                  also: find "words", fill <n> "value", press <n>, open <address>
         ditto-cli update                         look for a new version now
@@ -198,18 +198,21 @@ struct Own {
         var args = args, named: String?
         func here(_ name: String) -> URL { URL(filePath: (name as NSString).expandingTildeInPath) }
         if let i = args.firstIndex(of: "-o"), args.indices.contains(i + 1) { named = args[i + 1]; args.removeSubrange(i...i + 1) }
+        var song: String?
+        if let i = args.firstIndex(of: "--music"), args.indices.contains(i + 1), !args[i + 1].hasPrefix("--") { song = args[i + 1]; args.removeSubrange(i...i + 1) }
         let flags = Set(args.filter { $0.hasPrefix("--") }), clips = args.filter { !$0.hasPrefix("--") }
         guard let named, !clips.isEmpty, flags.isSubset(of: ["--cut-silence", "--captions", "--vertical", "--capcut", "--play"]) else {
-            throw Wrong("It takes: <clips…> [--cut-silence] [--captions] [--vertical] [--capcut] [--play] -o <new file.mp4>")
+            throw Wrong("It takes: <clips…> [--cut-silence] [--captions] [--music <song>] [--vertical] [--capcut] [--play] -o <new file.mp4>")
         }
         // Before any work: half a name is most often one with a space and no quotes.
-        if let gone = clips.first(where: { !FileManager.default.fileExists(atPath: here($0).path) }) { throw Wrong("There's no \(gone). A name with spaces goes in quotes, also after -o") }
+        if let gone = (clips + [song].compactMap(\.self)).first(where: { !FileManager.default.fileExists(atPath: here($0).path) }) { throw Wrong("There's no \(gone). A name with spaces goes in quotes, also after -o") }
         // Only a name, without a folder: next to the clip, not wherever this happens to run.
         let file = named.contains("/") ? here(named) : here(clips[0]).deletingLastPathComponent().appending(path: named)
         let folder = file.deletingLastPathComponent().path
         guard FileManager.default.isWritableFile(atPath: folder) else { throw Wrong("Nothing was made: Ditto can't save anything in \(folder)") }
         var film = Film(clips.map(here))
         (film.cutsSilence, film.captions, film.vertical) = (flags.contains("--cut-silence"), flags.contains("--captions"), flags.contains("--vertical"))
+        film.music = song.map(here)
         let capcut = flags.contains("--capcut") ? CapCut(path: path) : nil
         if let capcut {
             try capcut.check()

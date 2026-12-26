@@ -5,7 +5,9 @@
 - **Edit a video in CapCut by asking.** "In CapCut, edit the video in my demo folder: cut the silences, add captions, and play it." It makes the
   video and also a CapCut project with the same cuts and captions, so you can still change them there. CapCut closes first, because its projects
   can only be changed while it's closed.
-- **The pill says how far a video is**: cutting the silences, adding captions, saving.
+- **Add music to a video.** Leave a song next to the video and say "add music". It stays under your voice and fades out at the end, and in
+  CapCut it's a clip of its own.
+- **The pill says how far a video is**: cutting the silences, adding captions or music, saving.
 - **The right tool comes first** when a request could be for a few of them.
 - **`ditto-cli` starts right away in Terminal.** It used to wait 8 seconds.
 - **Edited videos keep their colours.** They came out a little lighter than the original.

@@ -2,14 +2,16 @@ import AppKit
 @preconcurrency import AVFoundation
 import CoreImage
 
-/// Edits videos of someone talking, with what macOS has: puts clips one after another, cuts the silences and writes
-/// captions. It always makes a new file. `ditto-cli video`, and `video-edit` for the model.
+/// Edits videos of someone talking, with what macOS has: puts clips one after another, cuts the silences, writes
+/// captions and puts music under it. It always makes a new file. `ditto-cli video`, and `video-edit` for the model.
 public struct Film: Sendable {
     public var clips: [URL]
     public var cutsSilence = false
     public var captions = false
     /// 9:16, for a phone. What doesn't fit gets a blurred background.
     public var vertical = false
+    /// A song under all of it. If it's shorter than the video, it starts again.
+    public var music: URL?
     public init(_ clips: [URL]) { self.clips = clips }
 
     /// A word that's said, and when.
@@ -25,11 +27,19 @@ public struct Film: Sendable {
         var words: [Word]
         var size: CGSize
         var rate: Int
+        var song: Song? = nil
+    }
+
+    struct Song: Sendable {
+        var file: URL
+        var length: Double
+        var volume: Float
+        var fade: Double
     }
 
     /// What it's doing, for the pill. A command can only show these there, never words of its own.
     public enum Step: String, Sendable, CaseIterable {
-        case closing = "Closing CapCut", cutting = "Cutting the silences", captions = "Adding captions", project = "Making the CapCut project", saving = "Saving the video"
+        case closing = "Closing CapCut", cutting = "Cutting the silences", captions = "Adding captions", music = "Adding music", project = "Making the CapCut project", saving = "Saving the video"
 
         static let file = "DITTO_STEPS"
         /// Tells the Ditto that runs this command.
@@ -61,6 +71,9 @@ public struct Film: Sendable {
         guard !FileManager.default.fileExists(atPath: file.path) else { throw SessionError.failed("\(file.path) is already there. Pick another name") }
         guard Private.kind(of: file.path) == nil, !Private.isStartup(file.path) else { throw SessionError.failed("Not there") }
         guard !clips.isEmpty else { throw SessionError.failed("Which videos?") }
+        // Before any work, so nobody waits for a video and then hears it can't be done.
+        let songAsset = music.map { AVURLAsset(url: $0) }, song = try? await songAsset?.loadTracks(withMediaType: .audio).first
+        if let music, song == nil { throw SessionError.failed("Nothing was made: \(music.lastPathComponent) isn't a song that macOS can play") }
         let film = AVMutableComposition()
         var scenes: [Scene] = [], end = CMTime.zero, uncut = 0.0, size = CGSize.zero, rate: Float = 30, showsScreen = false
         var kept: [(clip: URL, time: ClosedRange<Double>)] = []
@@ -99,9 +112,27 @@ public struct Film: Sendable {
             // The cut film is what's heard, so the times are already right.
             said = Self.fit(try await Self.words(in: try await Self.samples(of: film), locale: locale, whisper: whisper, names: names), clips: scenes.map(\.timeRange.start.seconds))
         }
+        var under: Song?, mix: AVAudioMix?
+        if let music, let songAsset, let song {
+            Step.music.tell()
+            let whole = try await song.load(.timeRange), volume = Self.volume(of: try await Self.samples(of: songAsset), under: try await Self.samples(of: film))
+            guard whole.duration.seconds > 0, let track = film.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw SessionError.failed("Nothing was made: \(music.lastPathComponent) is empty") }
+            var at = CMTime.zero
+            while at < end {
+                let part = CMTimeRange(start: whole.start, duration: min(whole.duration, end - at))
+                try track.insertTimeRange(part, of: song, at: at)
+                at = at + part.duration
+            }
+            // The two can't overlap, not even by a moment, so the fade starts at the exact time the rest ends.
+            let fade = min(1.5, end.seconds / 4), quieter = CMTime(seconds: end.seconds - fade, preferredTimescale: 600), level = AVMutableAudioMixInputParameters(track: track), all = AVMutableAudioMix()
+            level.setVolumeRamp(fromStartVolume: volume, toEndVolume: volume, timeRange: CMTimeRange(start: .zero, end: quieter))
+            level.setVolumeRamp(fromStartVolume: volume, toEndVolume: 0, timeRange: CMTimeRange(start: quieter, end: end))
+            all.inputParameters = [level]
+            (under, mix) = (Song(file: music, length: whole.duration.seconds, volume: volume, fade: fade), all)
+        }
         if let project {
             Step.project.tell()
-            try await project(Cuts(parts: kept, words: said, size: size, rate: Int(rate.rounded())))
+            try await project(Cuts(parts: kept, words: said, size: size, rate: Int(rate.rounded()), song: under))
         }
         Step.saving.tell()
         // Above the buttons that apps put over a tall video, or the Dock and what else is at the bottom of a screen.
@@ -114,12 +145,14 @@ public struct Film: Sendable {
                                                            colorYCbCrMatrix: AVVideoYCbCrMatrix_ITU_R_709_2, customVideoCompositorClass: Painter.self, frameDuration: CMTime(value: 1, timescale: CMTimeScale(rate.rounded())), instructions: scenes, renderSize: size))
         guard let export = AVAssetExportSession(asset: film, presetName: AVAssetExportPresetHighestQuality) else { throw SessionError.failed("macOS can't save this video") }
         export.videoComposition = look
+        export.audioMix = mix
         try await export.export(to: file, as: file.pathExtension.lowercased() == "mov" ? .mov : .mp4)
 
         func time(_ s: Double) -> String { "\(Int(s.rounded()) / 60):" + String(format: "%02d", Int(s.rounded()) % 60) }
         var did = ["\(file.path)", time(end.seconds) + " long"]
         if cutsSilence { did.append("\(Int((uncut - end.seconds).rounded())) seconds of silence cut") }
         if captions { did.append(said.isEmpty ? "nothing was said, so no captions" : "with captions") }
+        if let music { did.append("with \(music.lastPathComponent) as the music") }
         return did.joined(separator: ", ")
     }
 
@@ -133,7 +166,7 @@ public struct Film: Sendable {
     // MARK: What's said
 
     /// One channel at 16 kHz.
-    private static func samples(of asset: AVAsset) async throws -> [Float] {
+    static func samples(of asset: AVAsset) async throws -> [Float] {
         let tracks = try await asset.loadTracks(withMediaType: .audio)
         guard !tracks.isEmpty else { return [] }
         let reader = try AVAssetReader(asset: asset)
@@ -150,6 +183,18 @@ public struct Film: Sendable {
         }
         if let error = reader.error { throw error }
         return all
+    }
+
+    /// How loud the song goes: well under a voice, and almost as it is when there's nothing to hear but the song.
+    static func volume(of song: [Float], under film: [Float]) -> Float {
+        /// The loud parts, since pauses would make a voice seem quieter than it is.
+        func loud(_ sound: [Float]) -> Float {
+            let step = Int(Sound.rate / 5)
+            let all = stride(from: 0, to: sound.count - step + 1, by: step).map { i in (sound[i..<i + step].reduce(0) { $0 + $1 * $1 } / Float(step)).squareRoot() }.sorted()
+            return all.dropLast(all.count / 5).last ?? 0
+        }
+        let voice = loud(film)
+        return voice < 0.01 ? 0.8 : min(0.8, max(0.02, voice * 0.2 / max(loud(song), 0.001)))
     }
 
     /// The parts where someone talks, with a little air around them. Silence is what's much quieter than the voice, since every room hums.

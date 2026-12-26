@@ -87,11 +87,11 @@ They're in `~/.ditto/names.txt`, for you to read and change.
 
 "Put these clips together, cut the silences, add captions, and play it." Ditto joins them by the number in their name, or the oldest
 first, and writes what's said on the picture, word by word. In a screen recording, what moves stays even when nobody talks. "Make it
-vertical" turns it into 9:16. It always makes a new file, takes about a third of the video's length, and nothing leaves your Mac.
+vertical" turns it into 9:16. "Add music" puts the song that's next to the video under it, quieter while someone talks. It always makes a new file, takes about a third of the video's length, and nothing leaves your Mac.
 Captions are as good as [what hears you](#how-well-it-hears-you), so Whisper helps. From a terminal:
 
 ```sh
-ditto-cli video 1.mov 2.mov --cut-silence --captions --vertical --play -o new.mp4
+ditto-cli video 1.mov 2.mov --cut-silence --captions --music song.mp3 --vertical --play -o new.mp4
 ```
 
 ### Web pages

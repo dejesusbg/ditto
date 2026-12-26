@@ -57,6 +57,25 @@ struct FilmTests {
         #expect((CapCut.project(.init(parts: cuts.parts, words: [], size: cuts.size, rate: 30), named: "talk")["tracks"] as? [Any])?.count == 1)
     }
 
+    @Test func aSongIsAClipOfItsOwnInCapCut() throws {
+        let clip = URL(filePath: "/tmp/talk.mov"), song = Film.Song(file: URL(filePath: "/tmp/sunny day.mp3"), length: 4, volume: 0.25, fade: 1.5)
+        let project = CapCut.project(.init(parts: [(clip, 0...6), (clip, 8...12)], words: [], size: CGSize(width: 1920, height: 1080), rate: 30, song: song), named: "talk")
+        let tracks = try #require(project["tracks"] as? [[String: Any]]), plays = try #require(tracks.last?["items"] as? [[String: Any]]), fade = try #require((project["operations"] as? [[String: Any]])?.first)
+        // Ten seconds of video and four of song: it starts again, and stops with the video.
+        #expect(tracks.count == 2 && tracks[1]["type"] as? String == "audio" && plays.map { $0["start"] as? Double } == [0, 4, 8] && plays.map { $0["duration"] as? Double } == [4, 4, 2])
+        #expect(plays.allSatisfy { $0["volume"] as? Double == 0.25 } && fade["target"] as? String == plays[2]["ref"] as? String && fade["fadeOut"] as? Double == 1.5)
+        #expect(JSONSerialization.isValidJSONObject(project))
+    }
+
+    @Test func aSongStaysUnderAVoice() {
+        let voice = sound([(2, true), (3, false), (2, true)]), song = (0..<Int(5 * Sound.rate)).map { 0.5 * sin(Float($0) * 0.05) }
+        let quiet = Film.volume(of: song, under: voice)
+        #expect(quiet > 0.05 && quiet < 0.12)
+        // Nobody talks, or there's no sound at all: then the song is what's heard.
+        #expect(Film.volume(of: song, under: sound([(4, false)])) == 0.8 && Film.volume(of: song, under: []) == 0.8)
+        #expect(Film.volume(of: [], under: voice) <= 0.8)
+    }
+
     @Test(.timeLimit(.minutes(1))) func stepsAreShownAsTheyComeAndNothingElseIs() async throws {
         let file = FileManager.default.temporaryDirectory.appending(path: "ditto-\(UUID().uuidString).txt")
         try Data().write(to: file)
@@ -109,10 +128,8 @@ struct FilmTests {
         return Int(pixel[1])
     }
 
-    @Test(.timeLimit(.minutes(1))) func coloursComeOutAsTheyWentIn() async throws {
-        let folder = temporary("colours"), clip = folder.appending(path: "dark.mp4"), new = folder.appending(path: "new.mp4")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
+    /// A small dark video without sound.
+    private func dark(_ clip: URL, frames count: Int) async throws {
         let writer = try AVAssetWriter(outputURL: clip, fileType: .mp4)
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 320, AVVideoHeightKey: 240, AVVideoColorPropertiesKey: [
             AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2, AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2, AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2]])
@@ -126,14 +143,45 @@ struct FilmTests {
         CVPixelBufferLockBaseAddress(buffer, [])
         memset(CVPixelBufferGetBaseAddress(buffer)!, 40, CVPixelBufferGetDataSize(buffer))
         CVPixelBufferUnlockBaseAddress(buffer, [])
-        for i in 0..<15 {
+        for i in 0..<count {
             while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(5)) }
             frames.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(i), timescale: 30))
         }
         input.markAsFinished()
         await writer.finishWriting()
+    }
+
+    @Test(.timeLimit(.minutes(1))) func coloursComeOutAsTheyWentIn() async throws {
+        let folder = temporary("colours"), clip = folder.appending(path: "dark.mp4"), new = folder.appending(path: "new.mp4")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try await dark(clip, frames: 15)
         _ = try await Film([clip]).save(to: new, locale: Locale(identifier: "en-US"))
         let (before, after) = (try await grey(of: clip), try await grey(of: new))
         #expect(abs(before - after) <= 2, "\(before) came out as \(after)")
+    }
+
+    /// Two seconds of video and less than one of song, so it has to start again, and fade out at the end.
+    @Test(.timeLimit(.minutes(1))) func aSongGoesUnderTheWholeVideo() async throws {
+        let folder = temporary("song"), clip = folder.appending(path: "dark.mp4"), song = folder.appending(path: "sunny day.wav"), new = folder.appending(path: "new.mp4")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try await dark(clip, frames: 60)
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1)), notes = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 30870))
+        notes.frameLength = 30870
+        for i in 0..<30870 { notes.floatChannelData![0][i] = 0.5 * sin(Float(i) * 0.06) }
+        // Closed before it's read, which is when the file is whole.
+        do { try AVAudioFile(forWriting: song, settings: format.settings).write(from: notes) }
+        var film = Film([clip]), given: Film.Song?
+        film.music = song
+        let did = try await film.save(to: new, locale: Locale(identifier: "en-US")) { given = $0.song }
+        let sound = try await Film.samples(of: AVURLAsset(url: new)), second = Int(Sound.rate)
+        func loud(_ part: Range<Int>) -> Float { (sound[part].reduce(0) { $0 + $1 * $1 } / Float(part.count)).squareRoot() }
+        try #require(sound.count > second * 19 / 10)
+        #expect(did.contains("with sunny day.wav as the music") && given?.volume == 0.8 && abs((given?.length ?? 0) - 0.7) < 0.01)
+        #expect(loud(second / 4..<second / 2) > 0.2 && loud(second..<second * 5 / 4) > 0.2 && loud(second * 185 / 100..<second * 19 / 10) < 0.12)
+        film.music = clip
+        await #expect(throws: (any Error).self) { try await film.save(to: folder.appending(path: "other.mp4"), locale: Locale(identifier: "en-US")) }
+        #expect(!FileManager.default.fileExists(atPath: folder.appending(path: "other.mp4").path))
     }
 }

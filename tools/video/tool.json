@@ -4,7 +4,7 @@
     "video-edit",
     "capcut-edit"
   ],
-  "about": "Put video clips together, cut the silences, write captions, make it vertical",
+  "about": "Put video clips together, cut the silences, write captions, add music, make it vertical",
   "website": "https://github.com/dejesusbg/ditto",
   "license": "MIT",
   "words": [
@@ -31,6 +31,7 @@
   "examples": [
     { "say": "put the clips in {folder} together and cut the silences", "expect": ["--cut-silence", "-o"], "prints": "0:42, 6 silences cut", "files": ["1 intro.mov", "2 demo.mov"] },
     { "say": "add captions to talk.mov in {folder} and make it vertical", "expect": ["--captions", "--vertical", "talk.mov"], "prints": "0:30, vertical, with captions", "files": ["talk.mov"] },
-    { "say": "edit talk.mov in {folder} in CapCut: cut the silences, add captions and play it", "expect": ["capcut-edit", "--cut-silence", "--captions", "--play"], "prints": "0:30, 4 seconds of silence cut, with captions, and a CapCut project called talk edited", "files": ["talk.mov"] }
+    { "say": "edit talk.mov in {folder} in CapCut: cut the silences, add captions and play it", "expect": ["capcut-edit", "--cut-silence", "--captions", "--play"], "prints": "0:30, 4 seconds of silence cut, with captions, and a CapCut project called talk edited", "files": ["talk.mov"] },
+    { "say": "edit the video in {folder} in CapCut: cut the silences, add music and play it", "expect": ["capcut-edit", "--cut-silence", "--music", "sunny day.mp3", "--play"], "prints": "0:30, 4 seconds of silence cut, with sunny day.mp3 as the music, and a CapCut project called talk edited", "files": ["talk.mov", "sunny day.mp3"] }
   ]
 }

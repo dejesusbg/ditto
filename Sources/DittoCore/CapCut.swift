@@ -1,6 +1,6 @@
 import AppKit
 
-/// Makes a CapCut project out of an edited film: the same cuts and the same captions, each still there to change.
+/// Makes a CapCut project out of an edited film: the same cuts, captions and music, each still there to change.
 /// The project itself is written by `capcut-cli`, in the format of the CapCut that's on this Mac.
 public struct CapCut: Sendable {
     let shell: Shell
@@ -57,6 +57,13 @@ public struct CapCut: Sendable {
             ["text": line.text, "start": line.time.lowerBound, "duration": line.time.upperBound - line.time.lowerBound, "fontSize": 10, "color": "#FFFFFF", "x": 0, "y": film.size.height > film.size.width ? -0.45 : -0.75]
         }
         if !lines.isEmpty { tracks.append(["type": "text", "name": "Captions", "items": lines]) }
-        return ["name": name, "width": Int(film.size.width), "height": Int(film.size.height), "fps": film.rate, "tracks": tracks]
+        guard let song = film.song, song.length > 0 else { return ["name": name, "width": Int(film.size.width), "height": Int(film.size.height), "fps": film.rate, "tracks": tracks] }
+        // A clip of its own, again and again if it's short, and the last one fades out.
+        let plays = stride(from: 0, to: at - 0.01, by: song.length).map { start -> [String: Any] in
+            ["path": song.file.standardizedFileURL.path, "start": start, "sourceStart": 0, "duration": min(song.length, at - start), "volume": Double(song.volume), "ref": "music \(start)"]
+        }
+        tracks.append(["type": "audio", "name": "Music", "items": plays])
+        let fade: [String: Any] = ["op": "audio-fade", "target": plays.last?["ref"] ?? "", "fadeOut": min(song.fade, plays.last?["duration"] as? Double ?? 0)]
+        return ["name": name, "width": Int(film.size.width), "height": Int(film.size.height), "fps": film.rate, "tracks": tracks, "operations": [fade]]
     }
 }
