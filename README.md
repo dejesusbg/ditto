@@ -92,6 +92,9 @@ To change your language or anything else, click Ditto's icon at the top of your 
 **Which apps does it work with?** Many of the ones that come with your Mac, and others like Spotify, Figma, CapCut and WhatsApp. If it
 can't use an app, it tells you. [See the list](docs/details.md#what-it-can-use).
 
+**How often does it get it right?** In a test of 140 everyday tasks, Claude's cheapest model did 136 and ChatGPT's did 118. Ditto was
+improved with those same tasks, so expect a little less on your own. [See the test](docs/details.md#how-it-works).
+
 **Why does it get names wrong?** Names are hard to hear. [Whisper](docs/details.md#how-well-it-hears-you) helps a lot, and with it
 Ditto learns the names you use.
 
